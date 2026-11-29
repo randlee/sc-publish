@@ -265,10 +265,15 @@ def test_non_go_workflow_conditions_admit_normal_publication():
               "needs.gate-and-tag.outputs.crates_already_published": "false",
               "needs.build.result": "skipped", "needs.build-python-wheels.result": "success",
               "needs.build-python-sdists.result": "skipped"}
-    def admitted(expression):
+    def admitted(expression, *, failed=False, cancelled=False, skipped=True):
+        # GitHub injects success() if no status function appears. A skipped
+        # ancestor prevents that implicit success even when direct needs pass.
+        if not re.search(r"\b(?:success|failure|cancelled|always)\s*\(", expression):
+            if failed or cancelled or skipped:
+                return False
         expression = expression.removeprefix("${{").removesuffix("}}").strip()
         expression = re.sub(r"needs\.[A-Za-z0-9_.-]+", lambda match: repr(values[match.group()]), expression)
-        expression = expression.replace("!failure()", "True").replace("!cancelled()", "True")
+        expression = expression.replace("!failure()", str(not failed)).replace("!cancelled()", str(not cancelled))
         expression = expression.replace("&&", " and ").replace("||", " or ")
         return eval(" ".join(expression.split()), {"__builtins__": {}}, {})
     assert admitted(jobs["go-verified"]["if"])
@@ -276,3 +281,14 @@ def test_non_go_workflow_conditions_admit_normal_publication():
         values["needs.gate-and-tag.outputs.release_target"] = target
         assert admitted(jobs[name]["if"]), name
         assert "go-verified" in jobs[name]["needs"]
+    publish = jobs["publish"]["if"]
+    assert not admitted(publish, failed=True)
+    assert not admitted(publish, cancelled=True)
+    values["needs.go-verified.result"] = "failure"
+    assert not admitted(publish)
+    values["needs.go-verified.result"] = "success"
+    values["needs.release-plan.outputs.has_crates"] = "false"
+    assert not admitted(publish)
+    values["needs.release-plan.outputs.has_crates"] = "true"
+    values["needs.gate-and-tag.outputs.crates_already_published"] = "true"
+    assert not admitted(publish)
