@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[3]
@@ -170,3 +171,60 @@ def test_upgrade_without_install_input_fails(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "--upgrade needs SC_PUBLISH_INPUT" in result.stderr
     assert git(root, "status", "--porcelain") == ""
+
+
+def test_upgrade_with_the_real_installer_replaces_this_script_safely(tmp_path: Path) -> None:
+    """The new tag's kit_version.sh is longer; bash must not read the new bytes mid-run."""
+    import importlib.util
+    import json
+
+    import pytest
+
+    if not (PACKAGE_ROOT / "install.py").is_file():
+        pytest.skip("source installer integration")
+    if importlib.util.find_spec("sc_compose") is None:
+        pytest.skip("sc-compose bindings are not provisioned in this environment")
+    spec = importlib.util.spec_from_file_location("kit_install_tests", Path(__file__).parent / "test_install.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    values = module.InstallValuesTests.valid_values()
+
+    work = tmp_path / "kit-work"
+    shutil.copytree(PACKAGE_ROOT, work / "plugins/sc-publish",
+                    ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+    git(tmp_path, "init", "-q", str(work))
+    git(work, "config", "user.email", "kit@example.invalid")
+    git(work, "config", "user.name", "kit")
+    git(work, "add", "-A")
+    git(work, "commit", "-q", "-m", "v0.1.0")
+    git(work, "tag", "-a", "v0.1.0", "-m", "v0.1.0")
+    old = git(work, "rev-parse", "HEAD")
+    script = work / "plugins/sc-publish/.github/scripts/kit_version.sh"
+    lines = script.read_text(encoding="utf-8").splitlines(keepends=True)
+    script.write_text(lines[0] + "".join(f"# added header line {n}\n" for n in range(40)) + "".join(lines[1:]),
+                      encoding="utf-8")
+    git(work, "commit", "-q", "-am", "v0.2.0")
+    git(work, "tag", "-a", "v0.2.0", "-m", "v0.2.0")
+    new = git(work, "rev-parse", "HEAD")
+    remote = tmp_path / "kit.git"
+    git(tmp_path, "clone", "-q", "--bare", str(work), str(remote))
+
+    root = tmp_path / "consumer"
+    root.mkdir()
+    install_json = tmp_path / "install.json"
+    install_json.write_text(json.dumps(values), encoding="utf-8")
+    git(work, "checkout", "-q", "v0.1.0")
+    subprocess.run([sys.executable, str(work / "plugins/sc-publish/install.py"), "--input", str(install_json),
+                    str(root)], check=True, capture_output=True, text=True)
+    write(root / "release/sc-publish-pin.toml", f'[sc-publish]\nrepository = "{remote}"\nrevision = "{old}"\n')
+    result = subprocess.run(
+        ["bash", ".github/scripts/kit_version.sh", "--upgrade"], cwd=root, text=True, capture_output=True,
+        check=False, env={**os.environ, "SC_PUBLISH_INPUT": str(install_json),
+                          "PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "syntax error" not in result.stderr
+    assert "kit_version: overwrote .github/scripts/kit_version.sh with the v0.2.0 copy" in result.stderr
+    assert (root / ".github/scripts/kit_version.sh").read_text(encoding="utf-8") == (
+        git(work, "show", "v0.2.0:plugins/sc-publish/.github/scripts/kit_version.sh") + "\n")
+    assert f'revision = "{new}"' in (root / "release/sc-publish-pin.toml").read_text(encoding="utf-8")
