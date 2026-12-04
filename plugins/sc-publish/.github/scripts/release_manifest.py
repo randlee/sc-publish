@@ -126,7 +126,7 @@ def manifest_rust_toolchain(manifest: dict) -> str:
 RUST_COMPONENT_PATTERN = re.compile(r"[A-Za-z0-9_.-]+")
 
 
-def repository_rust_components(root: Path) -> str:
+def repository_rust_components(root: Path, toolchain: str) -> str:
     """Return the rustup components the repository's own toolchain file declares.
 
     Release builds select the manifest toolchain explicitly, so rustup never
@@ -135,7 +135,9 @@ def repository_rust_components(root: Path) -> str:
     toolchain instead. A repository without a toolchain file, or whose file
     declares no components (including the legacy one-line channel form),
     yields an empty string and builds exactly as before. The kit never fails
-    a release over this file.
+    a release over this file. A file that names a different channel yields
+    an empty string too: rustup installs that channel and its components
+    itself, and they may not exist for the manifest toolchain.
     """
     # rustup prefers the legacy name when both files exist.
     for name in ("rust-toolchain", "rust-toolchain.toml"):
@@ -146,8 +148,11 @@ def repository_rust_components(root: Path) -> str:
             data = tomllib.loads(path.read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError:
             return ""  # legacy one-line channel file, or one rustup reports itself
-        toolchain = data.get("toolchain")
-        components = toolchain.get("components", []) if isinstance(toolchain, dict) else []
+        table = data.get("toolchain")
+        table = table if isinstance(table, dict) else {}
+        if table.get("channel", toolchain) != toolchain:
+            return ""  # the file's own channel; rustup provisions it as before
+        components = table.get("components", [])
         if not isinstance(components, list) or not all(
             isinstance(item, str) and RUST_COMPONENT_PATTERN.fullmatch(item)
             for item in components
@@ -159,9 +164,10 @@ def repository_rust_components(root: Path) -> str:
 
 def manifest_rust_plan(manifest: dict, root: Path) -> dict[str, str]:
     """Return the pinned release toolchain and the components to install on it."""
+    toolchain = manifest_rust_toolchain(manifest)
     return {
-        "rust_toolchain": manifest_rust_toolchain(manifest),
-        "rust_components": repository_rust_components(root),
+        "rust_toolchain": toolchain,
+        "rust_components": repository_rust_components(root, toolchain),
     }
 
 

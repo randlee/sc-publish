@@ -4062,6 +4062,10 @@ def test_staging_paths_use_the_runner_temporary_directory(tmp_path):
             "clippy,rust-src",
         ),
         ({"rust-toolchain": '[toolchain]\ncomponents = ["llvm-tools-preview"]\n'}, "llvm-tools-preview"),
+        (
+            {"rust-toolchain.toml": '[toolchain]\nchannel = "nightly"\ncomponents = ["miri"]\n'},
+            "",
+        ),
         ({"rust-toolchain.toml": '[toolchain]\ncomponents = "clippy"\n'}, ""),
     ],
 )
