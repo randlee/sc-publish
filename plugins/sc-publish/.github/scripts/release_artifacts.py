@@ -35,7 +35,7 @@ from release_manifest import (
     load_manifest,
     cmd_list_publish_plan,
     manifest_python_upload_tool,
-    manifest_rust_toolchain,
+    manifest_rust_plan,
     manifest_workspace_toml,
     package_name,
     cmd_package_check_plan,
@@ -458,7 +458,7 @@ def cmd_build_plan(args: argparse.Namespace) -> int:
         "has_python_sdists": any(entry["sdist"] for entry in entries),
         "python_upload_tool": manifest_python_upload_tool(manifest),
         "workspace_toml": manifest_workspace_toml(manifest),
-        "rust_toolchain": manifest_rust_toolchain(manifest),
+        **manifest_rust_plan(manifest, Path.cwd()),
     }
     print(json.dumps(plan, separators=(",", ":")))
     return 0
