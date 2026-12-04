@@ -23,9 +23,10 @@ def publish_shell(workflow: str) -> str:
     ).replace("${{ needs.gate-and-tag.outputs.release_version }}", "1.5.0")
 
 
-def run_publication(tmp_path: Path, workflow: str, *, opt_in: bool, base_states: list[str]):
+def run_publication(tmp_path: Path, workflow: str, *, opt_in: bool, base_states: list[str], rate_limited: int = 0):
     scripts = tmp_path / ".github/scripts"
     scripts.mkdir(parents=True)
+    (scripts / "registry_retry.py").write_text((KIT / ".github/scripts/registry_retry.py").read_text())
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     trace = tmp_path / "trace.jsonl"
@@ -66,6 +67,18 @@ else:
         f"#!{sys.executable}\nimport json,os,pathlib,sys\n"
         "assert sys.argv[1] == 'publish' and '--locked' in sys.argv\n"
         "manifest = sys.argv[sys.argv.index('--manifest-path') + 1]\n"
+        "name = manifest.split('/')[-2]\n"
+        "count = pathlib.Path(name + '.uploads')\n"
+        "attempt = int(count.read_text()) if count.exists() else 0\n"
+        "count.write_text(str(attempt + 1))\n"
+        "if attempt < int(os.environ['RATE_LIMITED']):\n"
+        "    with pathlib.Path(os.environ['TRACE']).open('a') as stream:\n"
+        "        stream.write(json.dumps({'event':'rate_limited','name':name}) + '\\n')\n"
+        "    sys.stderr.write('error: failed to publish to registry at https://crates.io\\n\\nCaused by:\\n'\n"
+        "        '  the remote server responded with an error (status 429 Too Many Requests): You have published '\n"
+        "        'too many new crates in a short period of time. Please try again after Mon, 01 Jan 2001 00:00:00 GMT '\n"
+        "        'or email help@crates.io to have your limit increased.\\n')\n"
+        "    sys.exit(101)\n"
         "with pathlib.Path(os.environ['TRACE']).open('a') as stream:\n"
         "    stream.write(json.dumps({'event':'upload','name':manifest.split('/')[-2]}) + '\\n')\n"
     )
@@ -76,8 +89,9 @@ else:
         env={**os.environ, "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
              "TRACE": str(trace), "OPT_IN": str(opt_in).lower(),
              "BASE_STATES": json.dumps(base_states), "RELEASE_TAG": "v1.5.0",
+             "RATE_LIMITED": str(rate_limited),
              "RELEASE_ARTIFACT_MANIFEST": "release/publish-artifacts.toml"},
-        capture_output=True, text=True, timeout=10, check=False,
+        capture_output=True, text=True, check=False,
     )
     return result, [json.loads(line) for line in trace.read_text().splitlines()]
 
@@ -155,3 +169,15 @@ verify_registry_visibility="true"
     )
     assert result.returncode != 0
     assert "verify_registry_visibility must be a boolean" in result.stderr
+
+
+@pytest.mark.parametrize("workflow", ["release.yml", "crates-publish.yml"])
+def test_rate_limited_new_crate_is_retried_after_the_registry_stated_time(tmp_path, workflow):
+    # The stated retry time is in the past, so the real retry helper waits zero seconds.
+    result, trace = run_publication(tmp_path, workflow, opt_in=False, base_states=["absent"], rate_limited=2)
+    assert result.returncode == 0, result.stderr
+    assert [entry["event"] for entry in trace if entry.get("name") == "base" and entry["event"] != "inquiry"] == [
+        "lookup", "rate_limited", "rate_limited", "upload"]
+    assert [entry["name"] for entry in trace if entry["event"] == "upload"] == ["base", "dependent"]
+    assert "status 429 Too Many Requests" in result.stderr
+    assert "registry returned HTTP 429; retrying in 0s (attempt 2 of 5)" in result.stderr

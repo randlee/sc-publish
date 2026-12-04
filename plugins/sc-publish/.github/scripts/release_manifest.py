@@ -640,19 +640,29 @@ def _public_registry_checks(
     return checks
 
 
-def registry_version_state(url: str, timeout: int = 20) -> str:
-    """Resolve an exact version_lookup_url to published/absent; fail closed otherwise."""
+def registry_version_state(url: str, timeout: int = 20, *, sleep=None, now=None) -> str:
+    """Resolve an exact version_lookup_url to published/absent; fail closed otherwise.
+
+    HTTP 429 and 5xx answers are retried, honouring Retry-After.
+    """
     import urllib.error
     import urllib.request
 
-    request = urllib.request.Request(url, headers={"User-Agent": "sc-publish-kit"})
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            status = response.status
-    except urllib.error.HTTPError as error:
-        status = error.code
-    except (urllib.error.URLError, TimeoutError) as error:
-        raise SystemExit(f"registry lookup failed for {url}: {error}") from error
+    from registry_retry import call_with_retry
+
+    def lookup() -> tuple[int, str]:
+        request = urllib.request.Request(url, headers={"User-Agent": "sc-publish-kit"})
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.status, ""
+        except urllib.error.HTTPError as error:
+            retry_after = (error.headers or {}).get("Retry-After")
+            return error.code, f"status {error.code}" + (f" Retry-After: {retry_after}" if retry_after else "")
+        except (urllib.error.URLError, TimeoutError) as error:
+            raise SystemExit(f"registry lookup failed for {url}: {error}") from error
+
+    options = {key: value for key, value in (("sleep", sleep), ("now", now)) if value is not None}
+    status = call_with_retry(lookup, **options)[0]
     if status == 200:
         return "published"
     if status == 404:

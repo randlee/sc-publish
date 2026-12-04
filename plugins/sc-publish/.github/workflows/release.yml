@@ -421,7 +421,7 @@ jobs:
               echo "${crate} ${version} already published; skipping"
               return 0
             fi
-            cargo publish --manifest-path "$cargo_manifest" --locked
+            python3 .github/scripts/registry_retry.py -- cargo publish --manifest-path "$cargo_manifest" --locked
             if [[ "$wait_seconds" != "0" ]]; then
               sleep "$wait_seconds"
             fi
@@ -634,14 +634,14 @@ jobs:
         env:
           MATURIN_PYPI_TOKEN: ${{ secrets.TEST_PYPI_API_TOKEN }}
           MATURIN_NON_INTERACTIVE: "1"
-        run: maturin upload --repository testpypi --non-interactive --skip-existing dist/*.whl dist/*.tar.gz
+        run: python3 .github/scripts/registry_retry.py -- maturin upload --repository testpypi --non-interactive --skip-existing dist/*.whl dist/*.tar.gz
       - name: Publish wheels and sdist to TestPyPI with twine
         if: ${{ needs.release-plan.outputs.python_upload_tool == 'twine' }}
         env:
           TWINE_NON_INTERACTIVE: "1"
           TWINE_USERNAME: __token__
           TWINE_PASSWORD: ${{ secrets.TEST_PYPI_API_TOKEN }}
-        run: python -m twine upload --repository testpypi --skip-existing dist/*.whl dist/*.tar.gz
+        run: python3 .github/scripts/registry_retry.py -- python -m twine upload --repository testpypi --skip-existing dist/*.whl dist/*.tar.gz
 
   tag-release:
     # The release tag is created only once every build has succeeded, and only
