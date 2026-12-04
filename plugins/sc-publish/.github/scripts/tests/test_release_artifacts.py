@@ -1749,9 +1749,11 @@ def test_verify_python_release_assets_accepts_manifest_declared_wheels_and_sdist
             wheel.writestr("fixture-1.1.0.dist-info/METADATA", "Name: sc-compose\nVersion: 1.1.0\n")
     with tarfile.open(assets / "fixture-1.1.0.tar.gz", "w:gz") as sdist:
         metadata = b"Name: sc-compose\nVersion: 1.1.0\n"
-        info = tarfile.TarInfo("fixture-1.1.0/PKG-INFO")
-        info.size = len(metadata)
-        sdist.addfile(info, io.BytesIO(metadata))
+        # setuptools sdists also carry a copy under <name>.egg-info/.
+        for member in ("fixture-1.1.0/PKG-INFO", "fixture-1.1.0/fixture.egg-info/PKG-INFO"):
+            info = tarfile.TarInfo(member)
+            info.size = len(metadata)
+            sdist.addfile(info, io.BytesIO(metadata))
 
     result = subprocess.run(
         [
