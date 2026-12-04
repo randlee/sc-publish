@@ -3315,6 +3315,7 @@ def test_release_workflow_checks_out_repo_before_local_python_setup_action() -> 
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.gate-and-tag.outputs.build_ref }}
+          fetch-depth: 0
       - uses: ./.github/actions/setup-python-release-build"""
     sdist_job = """  build-python-sdists:
     if: ${{ needs.release-plan.outputs.has_python_sdists == 'true' }}
@@ -3327,6 +3328,7 @@ def test_release_workflow_checks_out_repo_before_local_python_setup_action() -> 
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.gate-and-tag.outputs.build_ref }}
+          fetch-depth: 0
       - uses: ./.github/actions/setup-python-release-build"""
 
     assert wheels_job in text
@@ -4053,3 +4055,61 @@ def test_staging_paths_use_the_runner_temporary_directory(tmp_path):
         f"RELEASE_DOWNLOAD_DIR={runner_temp}/release-artifacts",
         f"RELEASE_ASSET_DIR={runner_temp}/release-assets",
     ]
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        ({}, ""),
+        ({"rust-toolchain": "1.94.1\n"}, ""),
+        ({"rust-toolchain.toml": '[toolchain]\nchannel = "1.94.1"\n'}, ""),
+        (
+            {"rust-toolchain.toml": '[toolchain]\nchannel = "1.94.1"\ncomponents = ["clippy", "rust-src"]\n'},
+            "clippy,rust-src",
+        ),
+        ({"rust-toolchain": '[toolchain]\ncomponents = ["llvm-tools-preview"]\n'}, "llvm-tools-preview"),
+        ({"rust-toolchain.toml": '[toolchain]\ncomponents = "clippy"\n'}, ""),
+    ],
+)
+def test_build_plan_pins_repository_declared_rust_components(
+    tmp_path: Path, files: dict[str, str], expected: str
+) -> None:
+    _, manifest = write_repo_fixture(tmp_path, manifest_wheels=["ubuntu-latest"])
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    result = run_fixture_command(tmp_path, "build-plan", manifest=manifest)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["rust_components"] == expected
+
+
+def test_build_jobs_fetch_full_history_and_install_pinned_components() -> None:
+    import yaml
+
+    github = repo_root() / ".github"
+    action = yaml.safe_load(
+        (github / "actions/setup-python-release-build/action.yml").read_text(encoding="utf-8")
+    )
+    action_steps = action["runs"]["steps"]
+    assert action["inputs"]["rust_components"]["required"] is False
+    assert action["inputs"]["rust_components"]["default"] == ""
+    checkout = next(s for s in action_steps if s.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["fetch-depth"] == 0
+    rust = next(s for s in action_steps if s.get("uses", "").startswith("dtolnay/rust-toolchain@"))
+    assert rust["with"]["components"] == "${{ inputs.rust_components }}"
+
+    for workflow, plan in (("release.yml", "release-plan"), ("prerelease-archive.yml", "plan")):
+        jobs = yaml.safe_load((github / "workflows" / workflow).read_text(encoding="utf-8"))["jobs"]
+        outputs = jobs[plan]["outputs"]
+        assert "rust_components" in outputs, workflow
+        for name, job in jobs.items():
+            if not name.startswith("build"):
+                continue
+            for step in job["steps"]:
+                if step.get("uses", "").startswith("actions/checkout@"):
+                    assert step["with"]["fetch-depth"] == 0, (workflow, name)
+                if step.get("uses") == "./.github/actions/setup-python-release-build":
+                    assert step["with"]["rust_components"] == f"${{{{ needs.{plan}.outputs.rust_components }}}}", (workflow, name)
+        build = jobs["build"]
+        assert build["env"]["RUSTUP_TOOLCHAIN"] == f"${{{{ needs.{plan}.outputs.rust_toolchain }}}}", workflow
+        rust = next(s for s in build["steps"] if s.get("uses", "").startswith("dtolnay/rust-toolchain@"))
+        assert rust["with"]["components"] == f"${{{{ needs.{plan}.outputs.rust_components }}}}", workflow
