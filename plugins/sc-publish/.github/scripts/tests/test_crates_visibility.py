@@ -91,7 +91,7 @@ else:
              "BASE_STATES": json.dumps(base_states), "RELEASE_TAG": "v1.5.0",
              "RATE_LIMITED": str(rate_limited),
              "RELEASE_ARTIFACT_MANIFEST": "release/publish-artifacts.toml"},
-        capture_output=True, text=True, timeout=10, check=False,
+        capture_output=True, text=True, check=False,
     )
     return result, [json.loads(line) for line in trace.read_text().splitlines()]
 

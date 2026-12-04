@@ -95,3 +95,34 @@ def test_registry_lookup_retries_429_with_retry_after_header():
             "https://registry.invalid", sleep=sleeps.append, now=lambda: NOW)
     assert state == "published"
     assert sleeps == [3.0, 60.0]
+
+
+TWINE_429_STDOUT = (
+    "Uploading distributions to https://upload.pypi.org/legacy/\n"
+    "Uploading example-1.0.0-py3-none-any.whl\n"
+    "\x1b[31mERROR   \x1b[0m HTTPError: \x1b[1;36m429\x1b[0m Too Many Requests from https://upload.pypi.org/legacy/\n"
+    "         Too Many Requests\n"
+)
+
+
+def test_twine_failure_on_stdout_with_ansi_codes_is_retried(tmp_path, capsys):
+    counter = tmp_path / "attempts"
+    script = (
+        "import pathlib, sys\n"
+        f"p = pathlib.Path({str(counter)!r})\n"
+        "n = int(p.read_text()) if p.exists() else 0\n"
+        "p.write_text(str(n + 1))\n"
+        f"if n == 0:\n    sys.stdout.write({TWINE_429_STDOUT!r}); sys.exit(1)\n"
+        "print('View at: https://pypi.org/project/example/1.0.0/')\n"
+    )
+    result, sleeps = run(lambda: registry_retry.run_command([sys.executable, "-c", script]))
+    assert result[0] == 0
+    assert sleeps == [30.0]
+    assert counter.read_text() == "2"
+    out = capsys.readouterr().out
+    assert "Too Many Requests" in out and "View at:" in out
+
+
+def test_stated_wait_is_capped():
+    call, _ = scripted((1, "status 429 Retry-After: 86400"), (0, ""))
+    assert run(call)[1] == [float(registry_retry.MAX_WAIT_SECONDS)]
