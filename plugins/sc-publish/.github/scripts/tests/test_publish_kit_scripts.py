@@ -104,7 +104,7 @@ class RegistryVersionStateTests(unittest.TestCase):
             )
         with patch("urllib.request.urlopen", side_effect=http_error(503)):
             with self.assertRaisesRegex(SystemExit, "indeterminate"):
-                release_manifest.registry_version_state("https://registry.invalid")
+                release_manifest.registry_version_state("https://registry.invalid", sleep=lambda _: None)
         with patch(
             "urllib.request.urlopen",
             side_effect=urllib.error.URLError("network unreachable"),

@@ -104,7 +104,7 @@ jobs:
               echo "${crate} ${version} already published; skipping"
               return 0
             fi
-            cargo publish --manifest-path "$cargo_manifest" --locked
+            python3 .github/scripts/registry_retry.py -- cargo publish --manifest-path "$cargo_manifest" --locked
             if [[ "$wait_seconds" != "0" ]]; then
               sleep "$wait_seconds"
             fi

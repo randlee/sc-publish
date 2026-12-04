@@ -88,6 +88,7 @@ case "$2" in
  list-publish-plan) printf 'standalone|0|bindings/standalone/Cargo.toml\\n' ;;
  public-registry-inquiry-plan) printf '{"checks":[{"version_lookup_url":"https://example.invalid"}]}\\n' ;;
  registry-status) printf 'absent\\n' ;;
+ --) shift 2; exec "$@" ;;
  *) exit 2 ;;
 esac
 ''')

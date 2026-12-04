@@ -108,24 +108,24 @@ jobs:
         env:
           MATURIN_NON_INTERACTIVE: '1'
           MATURIN_PYPI_TOKEN: ${{ secrets.TEST_PYPI_API_TOKEN }}
-        run: maturin upload --repository "${PYPI_REPOSITORY}" --non-interactive --skip-existing dist/*.whl dist/*.tar.gz
+        run: python3 .github/scripts/registry_retry.py -- maturin upload --repository "${PYPI_REPOSITORY}" --non-interactive --skip-existing dist/*.whl dist/*.tar.gz
       - name: Publish manifest-declared wheels and sdists to PyPI
         if: ${{ inputs.target == 'production' && needs.verify-release.outputs.python_upload_tool == 'maturin' }}
         env:
           MATURIN_NON_INTERACTIVE: '1'
           MATURIN_PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
-        run: maturin upload --repository "${PYPI_REPOSITORY}" --non-interactive --skip-existing dist/*.whl dist/*.tar.gz
+        run: python3 .github/scripts/registry_retry.py -- maturin upload --repository "${PYPI_REPOSITORY}" --non-interactive --skip-existing dist/*.whl dist/*.tar.gz
       - name: Publish manifest-declared wheels and sdists to TestPyPI with twine
         if: ${{ inputs.target == 'testpypi' && needs.verify-release.outputs.python_upload_tool == 'twine' }}
         env:
           TWINE_NON_INTERACTIVE: '1'
           TWINE_USERNAME: __token__
           TWINE_PASSWORD: ${{ secrets.TEST_PYPI_API_TOKEN }}
-        run: python -m twine upload --repository "${PYPI_REPOSITORY}" --skip-existing dist/*.whl dist/*.tar.gz
+        run: python3 .github/scripts/registry_retry.py -- python -m twine upload --repository "${PYPI_REPOSITORY}" --skip-existing dist/*.whl dist/*.tar.gz
       - name: Publish manifest-declared wheels and sdists to PyPI with twine
         if: ${{ inputs.target == 'production' && needs.verify-release.outputs.python_upload_tool == 'twine' }}
         env:
           TWINE_NON_INTERACTIVE: '1'
           TWINE_USERNAME: __token__
           TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: python -m twine upload --repository "${PYPI_REPOSITORY}" --skip-existing dist/*.whl dist/*.tar.gz
+        run: python3 .github/scripts/registry_retry.py -- python -m twine upload --repository "${PYPI_REPOSITORY}" --skip-existing dist/*.whl dist/*.tar.gz

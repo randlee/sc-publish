@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from registry_retry import call_with_retry
 from release_manifest import load_manifest
 from worker_result import redact_diagnostic, format_fenced_result
 
@@ -173,6 +174,12 @@ def identical(data, path):
         raise ValueError("published npm version differs from release bytes")
 
 
+def _run_publish(command, cwd):
+    """Run npm publish; expose (status, output) so 429/5xx answers are retried."""
+    result = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
+    return result.returncode, (result.stdout or "") + (result.stderr or ""), result
+
+
 def publish(manifest, tag, asset_dir, dry_run=True):
     verified = verify(manifest, tag, asset_dir)  # validate every archive before any write
     release_version = version(tag)
@@ -188,7 +195,8 @@ def publish(manifest, tag, asset_dir, dry_run=True):
         # No lifecycle scripts, project npmrc, or rebuild in the credentialed leg.
         with tempfile.TemporaryDirectory() as temporary:
             command = ["npm", "publish", str(path.resolve()), "--ignore-scripts", "--access", "public", "--registry", REGISTRY, "--tag", "next" if "-" in release_version else "latest"]
-            result = subprocess.run(command, cwd=temporary, capture_output=True, text=True)
+            result = call_with_retry(lambda: _run_publish(command, temporary))
+        result = result[2]
         if result.returncode:
             # A race or a response lost after acceptance is recoverable only
             # when the registry confirms the exact bytes. Report only sanitized output.
