@@ -74,9 +74,9 @@ def matrix_entry(distribution):
 
 
 def cmd_python_wheel_matrix(args):
-    from release_manifest import load_manifest, _python_distribution_entries
-    manifest = load_manifest(Path(args.manifest))
-    include = [{**matrix_entry(distribution), **(wheel if wheel["target"] else {"os": wheel["os"]})} for distribution in _python_distribution_entries(manifest) for wheel in wheel_targets(distribution, continuity="publication_continuity" in manifest)]
+    from check_publish_plan import publish_inventory
+    from release_manifest import load_manifest
+    include = publish_inventory(load_manifest(Path(args.manifest)), "wheels")
     print(json.dumps({"include": include}, separators=(",", ":")))
     return 0
 

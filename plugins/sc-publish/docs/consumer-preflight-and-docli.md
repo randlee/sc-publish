@@ -101,7 +101,25 @@ from the repository, declare the kit's comparison as a check:
 It reports each publishable crate (`cargo metadata`, `publish` not false) and
 tracked maturin project missing from the list, and each listed crate that is
 not publishable. Mark a maturin project that is never uploaded with the
-`Private :: Do Not Upload` classifier. Nothing runs this unless you declare it.
+`Private :: Do Not Upload` classifier. It also reports each listed Python
+project whose pyproject is missing or private, each Python distribution whose
+source is missing, and each `release_binaries` name that is not a Cargo bin
+target. Zero release archives is a valid plan. Nothing runs this unless you
+declare it.
+
+The plan it compares is `publish_inventory` in the same script, which also
+prints the release build matrices (`release-target-matrix`,
+`python-wheel-matrix`, `python-sdist-matrix`). To compare the plan with the
+assets release.yml collects, in both directions (one archive per release
+target, one wheel per declared wheel target, nothing extra), add to the
+manifest:
+
+```toml
+[publish_plan]
+verify_collected_assets = true
+```
+
+Without it, the release step that runs the script does nothing.
 
 ## Consumer-owned reusable workflows (optional)
 
