@@ -81,6 +81,11 @@ def load_manifest(path: Path, *, with_channel_contracts: bool = False) -> dict:
         from publication_continuity import configuration
         configuration(data)
         manifest["publication_continuity"] = data["publication_continuity"]
+    if "publish_plan" in data:
+        table = data["publish_plan"]
+        if not isinstance(table, dict) or type(table.get("verify_collected_assets", False)) is not bool:
+            raise SystemExit("[publish_plan].verify_collected_assets must be a boolean")
+        manifest["publish_plan"] = table
     # Optional: the prerelease skill's table is validated only when declared.
     if "prerelease" in data:
         manifest["prerelease"] = data["prerelease"]

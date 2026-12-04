@@ -425,24 +425,9 @@ def cmd_validate_manifest(args: argparse.Namespace) -> int:
     return 0
 
 
-def _python_matrix_entry(distribution: dict) -> dict[str, str]:
-    return {
-        "artifact": distribution["artifact"],
-        "name": distribution["name"],
-        "source": distribution["source"],
-        "pyproject": distribution["pyproject"],
-        "cargo_manifest": distribution["cargo_manifest"] or "",
-        "build_system": distribution["build_system"],
-    }
-
-
 def cmd_python_sdist_matrix(args: argparse.Namespace) -> int:
-    manifest = load_manifest(Path(args.manifest))
-    include = [
-        _python_matrix_entry(distribution)
-        for distribution in _python_distribution_entries(manifest)
-        if distribution["sdist"]
-    ]
+    from check_publish_plan import publish_inventory
+    include = publish_inventory(load_manifest(Path(args.manifest)))["sdists"]
     print(json.dumps({"include": include}, separators=(",", ":")))
     return 0
 
@@ -481,8 +466,11 @@ def cmd_release_asset_patterns(args: argparse.Namespace) -> int:
 
 
 def cmd_release_target_matrix(args: argparse.Namespace) -> int:
-    manifest = load_manifest(Path(args.manifest))
-    print(json.dumps({"include": list(_release_targets_by_name(manifest).values())}, separators=(",", ":")))
+    from check_publish_plan import publish_inventory
+    include = publish_inventory(load_manifest(Path(args.manifest)))["archives"]
+    if not include:
+        raise SystemExit("manifest must define [[release_targets]]")
+    print(json.dumps({"include": include}, separators=(",", ":")))
     return 0
 
 
