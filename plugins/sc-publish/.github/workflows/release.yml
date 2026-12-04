@@ -204,6 +204,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.gate-and-tag.outputs.build_ref }}
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
           go-version-file: ${{ matrix.source }}/go.mod
@@ -267,12 +268,14 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.gate-and-tag.outputs.build_ref }}
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ needs.release-plan.outputs.rust_toolchain }}
           targets: ${{ matrix.target }}
+          components: ${{ needs.release-plan.outputs.rust_components }}
 
       - name: Ensure cross-compilation target
         run: rustup target add ${{ matrix.target }}
@@ -448,6 +451,7 @@ jobs:
       has_python_sdists: ${{ steps.manifest.outputs.has_python_sdists }}
       python_upload_tool: ${{ steps.manifest.outputs.python_upload_tool }}
       rust_toolchain: ${{ steps.manifest.outputs.rust_toolchain }}
+      rust_components: ${{ steps.manifest.outputs.rust_components }}
       workspace_toml: ${{ steps.manifest.outputs.workspace_toml }}
     steps:
       - uses: actions/checkout@v5
@@ -469,6 +473,7 @@ jobs:
             echo "has_python_sdists=$(jq -r '.has_python_sdists' <<<"${plan}")"
             echo "python_upload_tool=$(jq -r '.python_upload_tool' <<<"${plan}")"
             echo "rust_toolchain=$(jq -r '.rust_toolchain' <<<"${plan}")"
+            echo "rust_components=$(jq -r '.rust_components' <<<"${plan}")"
             echo "workspace_toml=$(jq -r '.workspace_toml' <<<"${plan}")"
           } >> "$GITHUB_OUTPUT"
 
@@ -483,6 +488,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.gate-and-tag.outputs.build_ref }}
+          fetch-depth: 0
       - uses: ./.github/actions/setup-python-release-build
         with:
           release_ref: ${{ needs.gate-and-tag.outputs.build_ref }}
@@ -491,6 +497,7 @@ jobs:
           build_system: ${{ matrix.build_system }}
           install_maturin_zig: ${{ matrix.os == 'ubuntu-24.04-arm' || (matrix.manylinux != '' && matrix.manylinux != 'off') }}
           rust_toolchain: ${{ needs.release-plan.outputs.rust_toolchain }}
+          rust_components: ${{ needs.release-plan.outputs.rust_components }}
           workspace_toml: ${{ needs.release-plan.outputs.workspace_toml }}
       - name: Build wheels (maturin)
         if: ${{ matrix.build_system == 'maturin' && matrix.target == '' && matrix.os != 'ubuntu-24.04-arm' }}
@@ -543,6 +550,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.gate-and-tag.outputs.build_ref }}
+          fetch-depth: 0
       - uses: ./.github/actions/setup-python-release-build
         with:
           release_ref: ${{ needs.gate-and-tag.outputs.build_ref }}
@@ -550,6 +558,7 @@ jobs:
           pyproject: ${{ matrix.pyproject }}
           build_system: ${{ matrix.build_system }}
           rust_toolchain: ${{ needs.release-plan.outputs.rust_toolchain }}
+          rust_components: ${{ needs.release-plan.outputs.rust_components }}
           workspace_toml: ${{ needs.release-plan.outputs.workspace_toml }}
       - name: Build sdist (maturin)
         if: ${{ matrix.build_system == 'maturin' }}
@@ -571,6 +580,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.gate-and-tag.outputs.build_ref }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
