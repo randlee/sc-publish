@@ -89,6 +89,20 @@ against its evidence and trusted release inputs. File existence alone is not
 verification. The consumer owns obtaining the artifact hashes and the verifier;
 preflight should not rerun the matrix.
 
+## Consumer-declared publish-list check
+
+The manifest lists what is published. To fail preflight when that list differs
+from the repository, declare the kit's comparison as a check:
+
+```json
+{"preflight_checks": [{"id": "publish-list", "description": "Publish list matches the repository", "run": "python3 .github/scripts/check_publish_plan.py --manifest release/publish-artifacts.toml --workspace-toml Cargo.toml"}]}
+```
+
+It reports each publishable crate (`cargo metadata`, `publish` not false) and
+tracked maturin project missing from the list, and each listed crate that is
+not publishable. Mark a maturin project that is never uploaded with the
+`Private :: Do Not Upload` classifier. Nothing runs this unless you declare it.
+
 ## Consumer-owned reusable workflows (optional)
 
 A shell check runs inside the single preflight job, so it cannot schedule jobs
