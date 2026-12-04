@@ -12,6 +12,9 @@
 # The kit repository is the pin's [sc-publish].repository.
 set -euo pipefail
 
+# One compound command: bash parses the whole script before running it, so
+# --upgrade can replace this file without bash reading the new bytes.
+{
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 case "${1:-}" in
   "") MODE=check ;;
@@ -103,3 +106,5 @@ if updated == text and not changing:
 else:
     print(f"kit_version: upgraded to {tag} ({latest}); commit it with the release's version bump")
 PY
+exit
+}
