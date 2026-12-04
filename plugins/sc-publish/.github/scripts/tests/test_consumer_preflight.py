@@ -99,6 +99,11 @@ def run_first_job(tmp_path, manifest_text):
     output = tmp_path / "github_output"
     output.write_text("")
     env = dict(os.environ, PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}", GITHUB_OUTPUT=str(output))
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "c"], cwd=tmp_path, check=True)
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+                          capture_output=True, text=True).stdout.strip()
     steps = {step.get("id"): step for step in release_jobs()["consumer-preflight"]["steps"]}
     detect = subprocess.run(["bash", "-c", steps["declared"]["run"]], cwd=tmp_path, env=env,
                             capture_output=True, text=True)
@@ -106,7 +111,9 @@ def run_first_job(tmp_path, manifest_text):
     runner = subprocess.run(["bash", "-c", release_jobs()["consumer-preflight"]["steps"][-1]["run"]],
                             cwd=tmp_path, env=env, capture_output=True, text=True)
     assert script.exists()
-    return output.read_text(), runner
+    outputs = output.read_text()
+    assert outputs.endswith(f"checked_sha={head}\n")
+    return outputs.removesuffix(f"checked_sha={head}\n"), runner
 
 
 def test_release_first_job_is_noop_for_consumers_without_declared_checks(tmp_path):
@@ -124,3 +131,35 @@ def test_release_first_job_fails_on_a_failing_declared_check(tmp_path):
     assert outputs == "declared=true\n"
     assert runner.returncode == 1
     assert "FAIL broken: exit 3" in runner.stderr
+
+
+def run_commit_gate(declared, checked, released):
+    """Run gate-and-tag's preflight-commit step, as written, when its condition holds."""
+    import os
+
+    jobs = release_jobs()
+    assert jobs["consumer-preflight"]["outputs"]["checked_sha"] == "${{ steps.declared.outputs.checked_sha }}"
+    step = next(s for s in jobs["gate-and-tag"]["steps"] if s.get("id") == "preflight_commit")
+    assert step["if"] == "${{ needs.consumer-preflight.outputs.declared == 'true' }}"
+    assert step["env"]["RELEASE_SHA"] == "${{ steps.release_gate.outputs.release_sha }}"
+    if declared != "true":
+        return None  # the step is skipped: nothing runs for non-declaring consumers
+    env = dict(os.environ, CHECKED_SHA=checked, RELEASE_SHA=released)
+    return subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True)
+
+
+def test_release_refuses_a_commit_other_than_the_one_preflight_checked():
+    a, b = "a" * 40, "b" * 40
+    assert run_commit_gate("true", a, a).returncode == 0
+    refused = run_commit_gate("true", a, b)
+    assert refused.returncode == 1
+    assert f"ran on {a}, but the release commit is {b}" in refused.stderr
+    assert run_commit_gate("true", "", b).returncode == 1
+    assert run_commit_gate("false", a, b) is None
+
+
+def test_consumer_preflight_job_has_release_preflight_token_scope():
+    import yaml
+
+    preflight = yaml.safe_load((RELEASE_WORKFLOW.parent / "release-preflight.yml").read_text(encoding="utf-8"))
+    assert release_jobs()["consumer-preflight"]["permissions"] == preflight["permissions"] == "read-all"

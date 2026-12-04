@@ -38,8 +38,11 @@ jobs:
   # declares no checks gets a no-op job: the runner skips when nothing is declared.
   consumer-preflight:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    # Same token scope release-preflight.yml gives these checks.
+    permissions: read-all
+    outputs:
+      declared: ${{ steps.declared.outputs.declared }}
+      checked_sha: ${{ steps.declared.outputs.checked_sha }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -55,7 +58,10 @@ jobs:
           if [[ -f release/publish-preflight.toml ]] && python3 -c 'import sys, tomllib; sys.exit(0 if tomllib.load(open(sys.argv[1], "rb")).get("checks") else 1)' release/publish-preflight.toml; then
             declared=true
           fi
-          echo "declared=${declared}" >> "$GITHUB_OUTPUT"
+          {
+            echo "declared=${declared}"
+            echo "checked_sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Read build plan from release manifest
         id: build_plan
@@ -186,6 +192,21 @@ jobs:
         env:
           ALREADY_PUBLISHED_CHANNELS: ${{ inputs.already_published_channels }}
         run: .github/scripts/release_gate.sh final origin/main "release-candidate-${{ steps.meta.outputs.release_tag }}" '${{ steps.meta.outputs.release_version }}' "${RELEASE_ARTIFACT_MANIFEST}" '${{ steps.build_plan.outputs.workspace_toml }}' "${ALREADY_PUBLISHED_CHANNELS}"
+
+      - name: Require declared preflight checks to have run on the release commit
+        id: preflight_commit
+        if: ${{ needs.consumer-preflight.outputs.declared == 'true' }}
+        shell: bash
+        env:
+          CHECKED_SHA: ${{ needs.consumer-preflight.outputs.checked_sha }}
+          RELEASE_SHA: ${{ steps.release_gate.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CHECKED_SHA" || "$CHECKED_SHA" != "$RELEASE_SHA" ]]; then
+            echo "Consumer preflight checks ran on ${CHECKED_SHA:-<none>}, but the release commit is ${RELEASE_SHA:-<none>}; dispatch Release from the current main." >&2
+            exit 1
+          fi
+          echo "Consumer preflight checks ran on the release commit ${RELEASE_SHA}."
 
       - name: Verify npm source at resolved release commit
         env:
