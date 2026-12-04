@@ -50,13 +50,11 @@ on every sprint PR CI. See
 `docs/consumer-preflight-and-docli.md` for `preflight_checks`, the docli
 shape, and the recommended workflow.
 
-## Pinning, bootstrap, and qualification
+## Pinning and bootstrap
 
-Consumers never track a moving sc-publish branch. The org model is one
-blessed, qualified kit revision that every consumer repository adopts
-together:
+Consumers never track a moving sc-publish branch:
 
-- **Pin manifest.** Each consumer records the qualified upstream revision in
+- **Pin manifest.** Each consumer records the kit revision it installed in
   `release/sc-publish-pin.toml` (full 40-character SHA; see the installed
   `release/sc-publish-pin.toml.example`). The pin is the only statement of
   which kit a repository runs; a consumer tree that differs from its pin is
@@ -71,14 +69,6 @@ together:
   `release/sc-publish-consumer-input.json` and `release/install.json` are
   both in use across consumers. The filename is not part of the kit
   contract; only the schema is.
-- **Qualification before a pin advance.** A new kit revision is blessed for
-  the org only after, on at least one real consumer repository: a clean
-  install from the candidate revision, a clean repeat `--dry-run` (exit 0,
-  no drift), a passing kit test suite
-  (`pytest .github/scripts/tests/` with the pinned renderer), a live
-  release-candidate tag cut, and one post-release channel leg retry.
-  Record the evidence in a receipt, then advance every consumer's pin to the
-  blessed SHA together.
 
 ## Runtime profiles
 
@@ -203,7 +193,7 @@ Shared JavaScript action runtime floors are checkout v5, setup-python v6,
 setup-node v6, cache v5, upload-artifact v6, download-artifact v7, and
 softprops/action-gh-release v3 (Node24; runner >=2.327.1). Composite Rust/tool
 installation actions retain their existing pins. These action upgrades and npm
-mocks do not constitute the live release qualification required above.
+mocks are not a live release.
 
 ## Explicit wheel platforms and standalone crates
 
