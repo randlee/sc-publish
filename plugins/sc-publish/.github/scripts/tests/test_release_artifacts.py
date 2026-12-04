@@ -4110,6 +4110,35 @@ def test_build_jobs_fetch_full_history_and_install_pinned_components() -> None:
                 if step.get("uses") == "./.github/actions/setup-python-release-build":
                     assert step["with"]["rust_components"] == f"${{{{ needs.{plan}.outputs.rust_components }}}}", (workflow, name)
         build = jobs["build"]
-        assert build["env"]["RUSTUP_TOOLCHAIN"] == f"${{{{ needs.{plan}.outputs.rust_toolchain }}}}", workflow
+        # A repository toolchain file keeps choosing the binary build's toolchain.
+        assert "RUSTUP_TOOLCHAIN" not in build.get("env", {}), workflow
+        assert all("RUSTUP_TOOLCHAIN" not in s.get("env", {}) and "RUSTUP_TOOLCHAIN" not in s.get("run", "") for s in build["steps"]), workflow
         rust = next(s for s in build["steps"] if s.get("uses", "").startswith("dtolnay/rust-toolchain@"))
         assert rust["with"]["components"] == f"${{{{ needs.{plan}.outputs.rust_components }}}}", workflow
+
+
+def test_binary_build_keeps_a_repository_toolchain_file_with_a_different_channel(tmp_path: Path) -> None:
+    """A consumer whose toolchain file names another channel builds as before."""
+    import os
+    import shutil
+    import yaml
+
+    if shutil.which("rustup") is None:
+        pytest.skip("rustup required to observe real toolchain selection")
+    (tmp_path / "rust-toolchain.toml").write_text(
+        '[toolchain]\nchannel = "sc-publish-file-channel"\n', encoding="utf-8"
+    )
+    for workflow in ("release.yml", "prerelease-archive.yml"):
+        build = yaml.safe_load(
+            (repo_root() / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
+        )["jobs"]["build"]
+        env = {k: v for k, v in os.environ.items() if k != "RUSTUP_TOOLCHAIN"}
+        env.update({k: str(v) for k, v in build.get("env", {}).items() if "${{" not in str(v)})
+        for key, value in build.get("env", {}).items():
+            if "${{" in str(value):
+                env[key] = "sc-publish-manifest-channel"  # the manifest toolchain output
+        result = subprocess.run(
+            ["rustup", "show", "active-toolchain"], cwd=tmp_path, env=env,
+            text=True, capture_output=True, timeout=30,
+        )
+        assert "sc-publish-file-channel" in result.stdout + result.stderr, (workflow, result.stderr)

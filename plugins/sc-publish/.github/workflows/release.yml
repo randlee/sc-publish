@@ -264,10 +264,6 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.release-plan.outputs.release_target_matrix) }}
     runs-on: ${{ matrix.os }}
-    env:
-      # Build with the pinned toolchain, not whatever a repository toolchain
-      # file would make rustup install on demand.
-      RUSTUP_TOOLCHAIN: ${{ needs.release-plan.outputs.rust_toolchain }}
     steps:
       - uses: actions/checkout@v5
         with:
