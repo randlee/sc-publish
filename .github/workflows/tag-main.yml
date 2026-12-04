@@ -1,0 +1,43 @@
+name: Tag main
+
+# Kit release: every push to main that passes the kit tests is tagged as the
+# next vX.Y.Z (.github/scripts/tag_main.py). Not installed into consumers.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tag-main
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Provision the pinned sc-compose wheel
+        shell: bash
+        run: |
+          python="$(python3 plugins/sc-publish/.github/scripts/bootstrap_sc_compose.py --venv "${RUNNER_TEMP}/sc-compose-renderer")"
+          echo "SC_COMPOSE_PYTHON=${python}" >> "$GITHUB_ENV"
+      - name: Run the kit tests
+        run: |
+          "$SC_COMPOSE_PYTHON" -m pip install pytest==8.3.5 PyYAML==6.0.3
+          "$SC_COMPOSE_PYTHON" -m pytest plugins/sc-publish/.github/scripts/tests -q
+          "$SC_COMPOSE_PYTHON" -m unittest discover -s plugins/go-native-module/tests -p 'test_*.py'
+      - name: Tag the next kit release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 .github/scripts/tag_main.py
