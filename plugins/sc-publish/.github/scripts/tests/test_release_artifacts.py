@@ -3780,6 +3780,30 @@ def test_pypi_workflows_branch_uploads_on_the_declared_build_system() -> None:
     )
 
 
+def test_python_version_commands_accept_a_dynamic_version(tmp_path: Path) -> None:
+    """A dynamic [project] version is left to the build backend."""
+    workspace = tmp_path / "Cargo.toml"
+    workspace.write_text('[workspace.package]\nversion = "1.5.0"\n', encoding="utf-8")
+    pyproject = tmp_path / "pyproject.toml"
+    source = '[project]\nname = "example"\ndynamic = ["version"]\n'
+    pyproject.write_text(source, encoding="utf-8")
+    script = repo_root() / ".github" / "scripts" / "release_artifacts.py"
+    common = ["--workspace-toml", str(workspace), "--pyproject", str(pyproject)]
+    for command in (
+        ["sync-python-version", *common],
+        ["verify-python-version", *common, "--version", "1.5.0"],
+    ):
+        result = subprocess.run(
+            [sys.executable, str(script), *command],
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=TEST_COMMAND_TIMEOUT_SECONDS,
+        )
+        assert result.returncode == 0, result.stderr
+    assert pyproject.read_text(encoding="utf-8") == source
+
+
 def test_python_version_steps_use_the_manifest_declared_workspace_toml() -> None:
     action_text = (
         repo_root() / ".github" / "actions" / "setup-python-release-build" / "action.yml"

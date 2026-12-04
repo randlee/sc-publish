@@ -745,7 +745,7 @@ def cmd_verify_python_version(args: argparse.Namespace) -> int:
     if version != args.version:
         raise SystemExit(f"workspace version mismatch: expected {args.version}, got {version}")
     actual = _python_project_version(Path(args.pyproject))
-    if actual != version:
+    if actual not in ("", version):  # "" is dynamic
         raise SystemExit(f"python package version mismatch: expected {version}, got {actual}")
     print("python version verification passed")
     return 0
@@ -769,7 +769,7 @@ def cmd_sync_python_version(args: argparse.Namespace) -> int:
             continue
         output.append(line)
 
-    if not updated:
+    if not updated and _python_project_version(pyproject):  # "" is dynamic
         raise SystemExit(f"{pyproject}: could not find [project].version to rewrite")
 
     pyproject.write_text("\n".join(output) + "\n", encoding="utf-8")
