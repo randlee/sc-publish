@@ -333,6 +333,8 @@ created and pushed prerelease/v0.1.1 from <commit>
 
 ## Publish
 
+If the repository declares the optional `kit-version` check, release prep starts locally with `SC_PUBLISH_INPUT=<install JSON> .github/scripts/kit_version.sh --upgrade`; commit its changes with the version bump and CHANGELOG. See [`consumer-preflight-and-docli.md`](consumer-preflight-and-docli.md#optional-kit-version-check).
+
 Publish with `/cursor-publish` (`.cursor/agents/publisher.md`) or the ATM `publisher` teammate. In order, it:
 
 1. cuts `release-candidate-vX.Y.Z` from `develop` with `release-candidate.yml`;
