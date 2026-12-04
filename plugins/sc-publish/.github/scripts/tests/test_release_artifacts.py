@@ -1062,6 +1062,7 @@ def test_no_single_repo_concerns_leak_into_kit_workflows_actions_or_scripts() ->
         "release_registry.py",
         "check_publish_plan.py",
         "check_test_evidence.py",
+        "kit_version.sh",
         "release_credentials.py",
         "release_immutability.py",
         "npm_release.py",
