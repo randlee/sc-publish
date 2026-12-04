@@ -427,7 +427,7 @@ def cmd_validate_manifest(args: argparse.Namespace) -> int:
 
 def cmd_python_sdist_matrix(args: argparse.Namespace) -> int:
     from check_publish_plan import publish_inventory
-    include = publish_inventory(load_manifest(Path(args.manifest)))["sdists"]
+    include = publish_inventory(load_manifest(Path(args.manifest)), "sdists")
     print(json.dumps({"include": include}, separators=(",", ":")))
     return 0
 
@@ -467,7 +467,7 @@ def cmd_release_asset_patterns(args: argparse.Namespace) -> int:
 
 def cmd_release_target_matrix(args: argparse.Namespace) -> int:
     from check_publish_plan import publish_inventory
-    include = publish_inventory(load_manifest(Path(args.manifest)))["archives"]
+    include = publish_inventory(load_manifest(Path(args.manifest)), "archives")
     if not include:
         raise SystemExit("manifest must define [[release_targets]]")
     print(json.dumps({"include": include}, separators=(",", ":")))

@@ -76,7 +76,7 @@ def matrix_entry(distribution):
 def cmd_python_wheel_matrix(args):
     from check_publish_plan import publish_inventory
     from release_manifest import load_manifest
-    include = publish_inventory(load_manifest(Path(args.manifest)))["wheels"]
+    include = publish_inventory(load_manifest(Path(args.manifest)), "wheels")
     print(json.dumps({"include": include}, separators=(",", ":")))
     return 0
 

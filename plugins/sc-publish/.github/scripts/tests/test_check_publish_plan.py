@@ -225,3 +225,13 @@ def test_declared_check_passes_a_matching_release_plan(tmp_path: Path) -> None:
     root = release_consumer(tmp_path, opted_in=False)
     result = preflight(root)
     assert result.returncode == 0, result.stderr
+
+
+def test_the_archive_matrix_does_not_read_python_tables(tmp_path: Path) -> None:
+    # A distribution without a python_packages entry never stopped the archive matrix.
+    orphan = RELEASE[:RELEASE.index("[[python_packages]]")] + RELEASE[RELEASE.index("[[python_distributions]]"):]
+    root = consumer(tmp_path, listed=["kept"], crates={"kept": True}, declared=False,
+                    extra_manifest=orphan)
+    assert release_command(root, "release-target-matrix") == {"include": [
+        {"target": "x86_64-unknown-linux-gnu", "os": "ubuntu-latest", "archive": "tar.gz"},
+        {"target": "x86_64-pc-windows-msvc", "os": "windows-latest", "archive": "zip"}]}
