@@ -33,8 +33,73 @@ env:
   RELEASE_ARTIFACT_MANIFEST: release/publish-artifacts.toml
 
 jobs:
+  # Consumer-declared checks (release/publish-preflight.toml) run first, at the
+  # dispatched commit, and every other job depends on this one. A consumer that
+  # declares no checks gets a no-op job: the runner skips when nothing is declared.
+  consumer-preflight:
+    runs-on: ubuntu-latest
+    # Same token scope release-preflight.yml gives these checks.
+    permissions: read-all
+    outputs:
+      declared: ${{ steps.declared.outputs.declared }}
+      checked_sha: ${{ steps.declared.outputs.checked_sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Detect consumer-declared preflight checks
+        id: declared
+        shell: bash
+        run: |
+          set -euo pipefail
+          declared=false
+          if [[ -f release/publish-preflight.toml ]] && python3 -c 'import sys, tomllib; sys.exit(0 if tomllib.load(open(sys.argv[1], "rb")).get("checks") else 1)' release/publish-preflight.toml; then
+            declared=true
+          fi
+          {
+            echo "declared=${declared}"
+            echo "checked_sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Read build plan from release manifest
+        id: build_plan
+        if: ${{ steps.declared.outputs.declared == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan="$(python3 .github/scripts/release_artifacts.py build-plan --manifest "${RELEASE_ARTIFACT_MANIFEST}")"
+          {
+            echo "has_crates=$(jq -r '.has_crates' <<<"${plan}")"
+            echo "rust_toolchain=$(jq -r '.rust_toolchain' <<<"${plan}")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        if: ${{ steps.declared.outputs.declared == 'true' }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      - name: Install Rust toolchain
+        if: ${{ steps.build_plan.outputs.has_crates == 'true' }}
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.build_plan.outputs.rust_toolchain }}
+
+      - name: Install Linux native build deps
+        if: ${{ steps.build_plan.outputs.has_crates == 'true' }}
+        uses: ./.github/actions/install-linux-native-deps
+
+      - name: Run consumer publish preflight checks
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/run-consumer-preflight.sh
+
   gate-and-tag:
     runs-on: ubuntu-latest
+    needs: consumer-preflight
     outputs:
       release_tag: ${{ steps.meta.outputs.release_tag }}
       release_version: ${{ steps.meta.outputs.release_version }}
@@ -127,6 +192,21 @@ jobs:
         env:
           ALREADY_PUBLISHED_CHANNELS: ${{ inputs.already_published_channels }}
         run: .github/scripts/release_gate.sh final origin/main "release-candidate-${{ steps.meta.outputs.release_tag }}" '${{ steps.meta.outputs.release_version }}' "${RELEASE_ARTIFACT_MANIFEST}" '${{ steps.build_plan.outputs.workspace_toml }}' "${ALREADY_PUBLISHED_CHANNELS}"
+
+      - name: Require declared preflight checks to have run on the release commit
+        id: preflight_commit
+        if: ${{ needs.consumer-preflight.outputs.declared == 'true' }}
+        shell: bash
+        env:
+          CHECKED_SHA: ${{ needs.consumer-preflight.outputs.checked_sha }}
+          RELEASE_SHA: ${{ steps.release_gate.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CHECKED_SHA" || "$CHECKED_SHA" != "$RELEASE_SHA" ]]; then
+            echo "Consumer preflight checks ran on ${CHECKED_SHA:-<none>}, but the release commit is ${RELEASE_SHA:-<none>}; dispatch Release from the current main." >&2
+            exit 1
+          fi
+          echo "Consumer preflight checks ran on the release commit ${RELEASE_SHA}."
 
       - name: Verify npm source at resolved release commit
         env:

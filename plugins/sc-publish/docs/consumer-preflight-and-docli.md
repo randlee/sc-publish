@@ -20,7 +20,9 @@ single extension point.
    alongside `publish-artifacts.toml` and `publish-channel-contracts.toml`).
 4. **Kit runner** — `.github/scripts/run-consumer-preflight.sh`, invoked from
    `release-preflight.yml` as step `consumer_preflight`, recorded in the deny
-   summary as `consumer-preflight`.
+   summary as `consumer-preflight`. `release.yml` also runs it as its first job,
+   `consumer-preflight`, at the dispatched commit; every other release job needs
+   that job, so a release never trusts an earlier, separately dispatched preflight.
 
 The runner is a no-op when the manifest is missing or declares no `[[checks]]`.
 
