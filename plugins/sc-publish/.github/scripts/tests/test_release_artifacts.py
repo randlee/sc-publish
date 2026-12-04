@@ -526,12 +526,10 @@ def release_tag_step_shell() -> str:
 def run_release_tag_step(
     tmp_path: Path,
     *,
-    tag_is_main_ancestor: bool,
-    candidate_is_tag_ancestor: bool,
-    tag_exists: bool = True,
+    tag_commit: str | None,
     target: str = "production",
 ) -> subprocess.CompletedProcess[str]:
-    """Run tag reuse against deterministic ancestry responses from Git."""
+    """Run the tag check against deterministic Git responses; mutation fails."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(parents=True)
     git = bin_dir / "git"
@@ -540,29 +538,12 @@ def run_release_tag_step(
         "set -euo pipefail\n"
         "case \"$1\" in\n"
         "  fetch) exit 0 ;;\n"
-        f"  ls-remote) exit {0 if tag_exists else 1} ;;\n"
+        f"  ls-remote) exit {0 if tag_commit else 1} ;;\n"
         "  rev-parse)\n"
-        "    if [[ \"${2:-}\" == \"--verify\" && \"${3:-}\" == \"main-sha^{commit}\" ]]; then\n"
-        "      printf '%s\\n' main-sha\n"
-        "      exit 0\n"
-        "    fi\n"
-        "    case \"$2\" in\n"
-        "      origin/main) printf '%s\\n' main-sha ;;\n"
-        "      refs/tags/v1.5.0\u005e{commit}) printf '%s\\n' release-sha ;;\n"
-        "      *) exit 1 ;;\n"
-        "    esac\n"
+        "    if [[ \"${2:-}\" == \"--verify\" ]]; then exit 0; fi\n"
+        f"    printf '%s\\n' {tag_commit or 'none'}\n"
         "    ;;\n"
-        "  merge-base)\n"
-        "    if [[ \"$2\" == \"--is-ancestor\" && \"$3\" == \"release-sha\" && \"$4\" == \"origin/main\" ]]; then\n"
-        f"      exit {0 if tag_is_main_ancestor else 1}\n"
-        "    fi\n"
-        "    if [[ \"$2\" == \"--is-ancestor\" && \"$3\" == \"release-candidate-v1.5.0\" && \"$4\" == \"release-sha\" ]]; then\n"
-        f"      exit {0 if candidate_is_tag_ancestor else 1}\n"
-        "    fi\n"
-        "    exit 1\n"
-        "    ;;\n"
-        "  tag|push) exit 0 ;;\n"
-        "  *) exit 1 ;;\n"
+        "  *) echo \"unexpected git $*\" >&2; exit 22 ;;\n"
         "esac\n",
         encoding="utf-8",
     )
@@ -613,8 +594,8 @@ def commit_git_fixture(repository: Path, message: str) -> str:
     return git_fixture_command(repository, "rev-parse", "HEAD")
 
 
-def write_real_release_tag_fixture(tmp_path: Path, scenario: str) -> Path:
-    """Create remote-backed release ancestry for tag reuse acceptance tests."""
+def write_real_release_tag_fixture(tmp_path: Path) -> Path:
+    """Create remote-backed release ancestry for release tag tests."""
     tmp_path.mkdir()
     remote = tmp_path / "origin.git"
     repository = tmp_path / "repository"
@@ -634,34 +615,14 @@ def write_real_release_tag_fixture(tmp_path: Path, scenario: str) -> Path:
     git_fixture_command(repository, "config", "user.email", "release-test@example.invalid")
     git_fixture_command(repository, "checkout", "-b", "main")
 
-    initial = commit_git_fixture(repository, "initial")
+    commit_git_fixture(repository, "initial")
     git_fixture_command(repository, "remote", "add", "origin", str(remote))
     git_fixture_command(repository, "push", "--set-upstream", "origin", "main")
-
-    commit_git_fixture(repository, "candidate")
-    git_fixture_command(repository, "tag", "release-candidate-v1.5.0")
-    if scenario == "accepted":
-        commit_git_fixture(repository, "release")
-        git_fixture_command(repository, "tag", "v1.5.0")
-        commit_git_fixture(repository, "recovery")
-    elif scenario == "diverged":
-        git_fixture_command(repository, "checkout", "-b", "diverged", initial)
-        commit_git_fixture(repository, "diverged-release")
-        git_fixture_command(repository, "tag", "v1.5.0")
-        git_fixture_command(repository, "checkout", "main")
-        commit_git_fixture(repository, "main-after-candidate")
-    elif scenario == "wrong-candidate":
-        git_fixture_command(repository, "tag", "v1.5.0", initial)
-        commit_git_fixture(repository, "main-after-candidate")
-    else:
-        raise AssertionError(f"unknown real Git fixture scenario: {scenario}")
-
-    git_fixture_command(repository, "push", "origin", "main", "--tags")
     return repository
 
 
 def run_release_tag_step_in_git_fixture(repository: Path) -> subprocess.CompletedProcess[str]:
-    """Run the exact tag-reuse workflow shell against a real remote-backed repository."""
+    """Run the exact tag check shell against a real remote-backed repository."""
     shell = (
         release_tag_step_shell()
         .replace("'${{ steps.meta.outputs.release_tag }}'", "'v1.5.0'")
@@ -675,6 +636,25 @@ def run_release_tag_step_in_git_fixture(repository: Path) -> subprocess.Complete
         ["bash", "-c", shell],
         cwd=repository,
         env={**os.environ, "GITHUB_OUTPUT": str(repository / "github-output")},
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=TEST_COMMAND_TIMEOUT_SECONDS,
+    )
+
+
+def run_tag_release_step_in_git_fixture(
+    repository: Path, build_ref: str
+) -> subprocess.CompletedProcess[str]:
+    """Run the exact post-build tagging shell against a real remote."""
+    import yaml
+
+    steps = yaml.safe_load(release_workflow_text())["jobs"]["tag-release"]["steps"]
+    shell = next(step["run"] for step in steps if step.get("id") == "release-tag")
+    return subprocess.run(
+        ["bash", "-c", shell],
+        cwd=repository,
+        env={**os.environ, "RELEASE_TAG": "v1.5.0", "BUILD_REF": build_ref},
         text=True,
         capture_output=True,
         check=False,
@@ -936,7 +916,7 @@ def test_crates_leg_is_separate_and_independently_retryable() -> None:
     crates_text = crates_publish_workflow_text()
 
     # The GitHub Release leg must not depend on crates.io publication.
-    assert "needs: [gate-and-tag, build, build-python-wheels, build-python-sdists, build-npm, go-verified]" in release_text
+    assert "needs: [gate-and-tag, build, build-python-wheels, build-python-sdists, build-npm, go-verified, tag-release]" in release_text
     assert "needs: [gate-and-tag, build, publish," not in release_text
 
     assert "workflow_dispatch:" in crates_text
@@ -2652,77 +2632,59 @@ def test_release_gate_final_threads_preserved_channel_provenance(
     assert "PASS - release gate checks satisfied" in preserved.stdout
 
 
-def test_release_tag_reuse_requires_verified_ancestor_and_candidate_lineage(
-    tmp_path: Path,
-) -> None:
-    """A recovery keeps an immutable tag only when both ancestry checks hold."""
-    accepted = run_release_tag_step(
-        tmp_path / "accepted", tag_is_main_ancestor=True, candidate_is_tag_ancestor=True
-    )
-    diverged = run_release_tag_step(
-        tmp_path / "diverged", tag_is_main_ancestor=False, candidate_is_tag_ancestor=True
-    )
-    wrong_candidate = run_release_tag_step(
-        tmp_path / "wrong-candidate", tag_is_main_ancestor=True, candidate_is_tag_ancestor=False
-    )
-
-    assert accepted.returncode == 0, accepted.stderr
-    assert "reusing immutable tag while building from origin/main" in accepted.stdout
-    assert (tmp_path / "accepted" / "github-output").read_text(encoding="utf-8") == "build_ref=main-sha\n"
-    assert diverged.returncode != 0
-    assert "is not an ancestor of origin/main" in diverged.stderr
-    assert wrong_candidate.returncode != 0
-    assert "does not descend from release-candidate-v1.5.0" in wrong_candidate.stderr
-
-
-def test_release_tag_step_emits_resolved_main_sha_for_every_output_path(
-    tmp_path: Path,
-) -> None:
-    """Reuse, creation, and rehearsal pin downstream checkouts to the verified SHA."""
-    reused = run_release_tag_step(
-        tmp_path / "reused", tag_is_main_ancestor=True, candidate_is_tag_ancestor=True
-    )
-    created = run_release_tag_step(
-        tmp_path / "created",
-        tag_is_main_ancestor=True,
-        candidate_is_tag_ancestor=True,
-        tag_exists=False,
-    )
+def test_release_tag_check_accepts_only_the_built_commit(tmp_path: Path) -> None:
+    """An existing release tag must name the commit being built."""
+    same = run_release_tag_step(tmp_path / "same", tag_commit="main-sha")
+    other = run_release_tag_step(tmp_path / "other", tag_commit="release-sha")
+    absent = run_release_tag_step(tmp_path / "absent", tag_commit=None)
     rehearsal = run_release_tag_step(
-        tmp_path / "rehearsal",
-        tag_is_main_ancestor=True,
-        candidate_is_tag_ancestor=True,
-        target="testpypi",
+        tmp_path / "rehearsal", tag_commit="release-sha", target="testpypi"
     )
 
-    for name, result in (("reused", reused), ("created", created), ("rehearsal", rehearsal)):
+    for name, result in (("same", same), ("absent", absent), ("rehearsal", rehearsal)):
         assert result.returncode == 0, result.stderr
         assert (tmp_path / name / "github-output").read_text(encoding="utf-8") == (
             "build_ref=main-sha\n"
         )
+    assert other.returncode != 0
+    assert "not at the commit being built" in other.stderr
 
 
-def test_release_tag_reuse_verifies_real_git_ancestry(tmp_path: Path) -> None:
-    """Tag reuse works only for real remote tag/candidate/main ancestry."""
-    accepted_repo = write_real_release_tag_fixture(tmp_path / "accepted", "accepted")
-    diverged_repo = write_real_release_tag_fixture(tmp_path / "diverged", "diverged")
-    wrong_candidate_repo = write_real_release_tag_fixture(
-        tmp_path / "wrong-candidate", "wrong-candidate"
-    )
+def test_release_tag_is_created_after_the_builds_at_the_built_commit(tmp_path: Path) -> None:
+    """tag-release creates, reuses an identical, and refuses a different tag."""
+    repository = write_real_release_tag_fixture(tmp_path / "repo")
+    first = git_fixture_command(repository, "rev-parse", "HEAD")
 
-    accepted = run_release_tag_step_in_git_fixture(accepted_repo)
-    diverged = run_release_tag_step_in_git_fixture(diverged_repo)
-    wrong_candidate = run_release_tag_step_in_git_fixture(wrong_candidate_repo)
+    def remote_tag() -> str:
+        return git_fixture_command(repository, "ls-remote", "origin", "refs/tags/v1.5.0")
 
-    assert accepted.returncode == 0, accepted.stderr
-    assert "reusing immutable tag while building from origin/main" in accepted.stdout
-    assert (accepted_repo / "github-output").read_text(encoding="utf-8") == (
-        f"build_ref={git_fixture_command(accepted_repo, 'rev-parse', 'origin/main')}\n"
-    )
-    assert diverged.returncode != 0
-    assert "is not an ancestor of origin/main" in diverged.stderr
-    assert wrong_candidate.returncode != 0
-    assert "does not descend from release-candidate-v1.5.0" in wrong_candidate.stderr
+    check = run_release_tag_step_in_git_fixture(repository)
+    assert check.returncode == 0, check.stderr
+    assert remote_tag() == ""
+    created = run_tag_release_step_in_git_fixture(repository, first)
+    assert created.returncode == 0, created.stderr
+    assert remote_tag().split()[0] == first
+    reused = run_tag_release_step_in_git_fixture(repository, first)
+    assert reused.returncode == 0, reused.stderr
+
+    second = commit_git_fixture(repository, "fix")
+    git_fixture_command(repository, "push", "origin", "main")
+    refused_early = run_release_tag_step_in_git_fixture(repository)
+    refused_late = run_tag_release_step_in_git_fixture(repository, second)
+    assert refused_early.returncode != 0
+    assert refused_late.returncode != 0
+    assert "not at the built commit" in refused_late.stderr
+    assert remote_tag().split()[0] == first
+
+    import yaml
+
+    jobs = yaml.safe_load(release_workflow_text())["jobs"]
+    for build in ("build", "build-python-wheels", "build-python-sdists", "build-npm"):
+        assert build in jobs["tag-release"]["needs"]
+    for publisher in ("publish", "release"):
+        assert "tag-release" in jobs[publisher]["needs"]
+        assert "needs.tag-release.result == 'success'" in jobs[publisher]["if"]
+    assert "git push" not in str(jobs["gate-and-tag"])
 
 
 def test_root_release_workflow_threads_retry_provenance_and_builds_from_main() -> None:
@@ -2734,7 +2696,7 @@ def test_root_release_workflow_threads_retry_provenance_and_builds_from_main() -
     assert '"${ALREADY_PUBLISHED_CHANNELS}"' in workflow
     assert "id: release_gate" in workflow
     assert "main_sha='${{ steps.release_gate.outputs.release_sha }}'" in workflow
-    assert 'git tag "$tag" "$main_sha"' in workflow
+    assert 'git tag "$RELEASE_TAG" "$BUILD_REF"' in workflow
     assert "build_ref: ${{ steps.release-ref.outputs.build_ref }}" in workflow
     assert workflow.count('echo "build_ref=$main_sha" >> "$GITHUB_OUTPUT"') == 1
     import yaml
@@ -3327,7 +3289,7 @@ def test_release_workflow_collects_wheels_without_redundant_zip_sweep() -> None:
 def test_release_workflow_rehearsal_mode_avoids_production_side_effects() -> None:
     text = release_workflow_text()
 
-    assert 'echo "Rehearsal mode: validating release tag ${tag} locally only; not pushing any tag to origin"' in text
+    assert 'if [[ "${GO_ENABLED:-false}" != "true" && "$target" == "production" ]]; then' in text
     assert text.count("echo \"build_ref=$main_sha\" >> \"$GITHUB_OUTPUT\"") == 1
     assert "needs.gate-and-tag.outputs.release_target == 'production'" in text
 
