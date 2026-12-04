@@ -78,10 +78,6 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    env:
-      # Build with the pinned toolchain, not whatever a repository toolchain
-      # file would make rustup install on demand.
-      RUSTUP_TOOLCHAIN: ${{ needs.plan.outputs.rust_toolchain }}
     steps:
       - uses: actions/checkout@v4
         with:
