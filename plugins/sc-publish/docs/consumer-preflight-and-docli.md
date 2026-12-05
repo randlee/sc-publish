@@ -103,6 +103,27 @@ tracked maturin project missing from the list, and each listed crate that is
 not publishable. Mark a maturin project that is never uploaded with the
 `Private :: Do Not Upload` classifier. Nothing runs this unless you declare it.
 
+## Consumer-declared test-evidence check
+
+A repository that commits test reports (for example a long integration run) can
+require that the newest report still covers the release commit:
+
+```json
+{"preflight_checks": [{"id": "integration-evidence", "description": "Committed integration evidence covers the release commit", "run": "python3 .github/scripts/check_test_evidence.py --reports site/reports/integration --inputs src tests Cargo.lock --produce 'just integration-evidence'"}]}
+```
+
+Reports are folders `<reports>/<YYYYMMDDTHHMMSSZ>[-v<version>]-<sha>/` holding
+`results.json` (`commit`, `status`, optional `counts`/`tests`), `report.html`
+and one panel per run (`panel.xhtml` or `panels/*.xhtml`), all read from git at
+`--ref` (default `HEAD`). `--version X.Y.Z` considers only that version's
+folders.
+
+Freshness rule: the newest report passes when its status is `PASS`, its commit
+is an ancestor of `--ref`, and no `--inputs` path changed between that commit
+and `--ref`. A publish-only fix (release config, workflows, docs) therefore
+reuses the evidence; a change to any input fails with the changed paths and
+the `--produce` command to run. Nothing runs this unless you declare it.
+
 ## Consumer-owned reusable workflows (optional)
 
 A shell check runs inside the single preflight job, so it cannot schedule jobs
