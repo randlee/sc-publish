@@ -22,16 +22,15 @@ except ImportError:
 PRIVATE_CLASSIFIER = "Private :: Do Not Upload"
 
 
-def cargo_packages(cargo_toml: Path) -> dict[Path, tuple[str, bool]]:
-    """Return {manifest path: (name, publishable)} for a Cargo workspace."""
+def cargo_packages(cargo_toml: Path) -> dict[Path, dict]:
+    """Return Cargo package metadata keyed by resolved manifest path."""
     output = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--no-deps",
          "--manifest-path", str(cargo_toml)],
         check=True, capture_output=True, text=True,
     ).stdout
-    # `publish` is null when unrestricted and [] for `publish = false`.
     return {
-        Path(package["manifest_path"]).resolve(): (package["name"], package["publish"] != [])
+        Path(package["manifest_path"]).resolve(): package
         for package in json.loads(output)["packages"]
     }
 
@@ -48,14 +47,34 @@ def crate_differences(manifest: dict, workspace_toml: Path) -> list[str]:
     for path in planned:
         if path not in packages and path.is_file():  # a crate outside the workspace
             packages.update({path: cargo_packages(path)[path]})
-    publishable = {path: name for path, (name, publish) in packages.items() if publish}
-    return [
+    # `publish` is null when unrestricted and [] for `publish = false`.
+    publishable = {
+        path: package["name"] for path, package in packages.items() if package["publish"] != []
+    }
+    differences = [
         f"publishable crate missing from the publish list: {publishable[path]}"
         for path in sorted(publishable.keys() - planned.keys())
     ] + [
         f"crate in the publish list is not publishable: {planned[path]}"
         for path in sorted(planned.keys() - publishable.keys())
     ]
+    for path in sorted(planned.keys() & publishable.keys()):
+        package = packages[path]
+        # Registry dependencies have their own publication lifecycle. Local
+        # non-dev dependencies must be publishable and in this release plan,
+        # including optional/target-specific edges and renamed dependencies.
+        dependencies = {
+            (Path(dependency["path"]) / "Cargo.toml").resolve(): dependency["name"]
+            for dependency in package.get("dependencies", [])
+            if dependency.get("path") and dependency.get("kind") != "dev"
+        }
+        for target, name in sorted(dependencies.items()):
+            edge = f"{package['name']} -> {name}"
+            if target in packages and packages[target]["publish"] == []:
+                differences.append(f"dependency is not publishable: {edge}")
+            if target not in planned:
+                differences.append(f"dependency missing from the publish list: {edge}")
+    return differences
 
 
 def python_differences(manifest: dict, root: Path) -> list[str]:
