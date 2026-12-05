@@ -4,11 +4,12 @@
 Nothing in the kit runs this: a repository declares it in ``preflight_checks``.
 
 Reports live at ``<reports>/<YYYYMMDDTHHMMSSZ>[-v<version>]-<sha>/`` with
-``results.json``, ``report.html`` and at least one panel (``panel.xhtml`` or
-``panels/*.xhtml``). The newest report must be PASS, its commit an ancestor of
-``--ref``, and no ``--inputs`` path may have changed between the two, so a
-publish-only fix (release config, workflows, docs) reuses the evidence.
-Everything is read from git at ``--ref``, not from the working tree.
+``results.json``, ``report.html`` and one or more ``*.xhtml`` panels anywhere
+in the folder. The newest report must be PASS with at least one passed test,
+its commit an ancestor of ``--ref``, and no ``--inputs`` path (outside
+``--reports``) may have changed between the two, so a publish-only fix
+(release config, workflows, docs) reuses the evidence. Everything is read from
+git at ``--ref``, not from the working tree.
 """
 
 from __future__ import annotations
@@ -19,7 +20,9 @@ import re
 import subprocess
 import sys
 
-FOLDER = re.compile(r"(?P<stamp>\d{8}T\d{6}Z)(?:-v(?P<version>\d+\.\d+\.\d+))?-(?P<sha>[0-9a-f]{7,64})")
+FOLDER = re.compile(
+    r"(?P<stamp>\d{8}T\d{6}Z)(?:-v(?P<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?))?-(?P<sha>[0-9a-f]{7,64})"
+)
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 OUTCOMES = ("passed", "failed", "error", "skipped")
 
@@ -29,22 +32,30 @@ def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 
 
 def results_problem(data: object, folder: str) -> str | None:
-    """Return why the results are not a pass, or None."""
+    """Return why the results are not a pass with at least one passed test, or None."""
     if not isinstance(data, dict):
         return f"results.json is not an object in {folder}"
     if data.get("status") != "PASS":
         return f"status {data.get('status')} in {folder}"
     counts, tests = data.get("counts"), data.get("tests")
+    if counts is None and tests is None:
+        return f"results.json has neither counts nor tests in {folder}: no test is shown to have run"
     if counts is not None:
         if not isinstance(counts, dict) or counts.get("failed", 0) != 0 or counts.get("error", 0) != 0:
             return f"counts report failures in {folder}: {counts}"
+        if not isinstance(counts.get("passed", 0), int) or counts.get("passed", 0) < 1:
+            return f"counts.passed is below 1 in {folder}: no test passed"
     if tests is not None:
         if not isinstance(tests, list) or not tests:
             return f"tests is empty in {folder}"
-        bad = [t.get("name", "?") for t in tests if not isinstance(t, dict) or t.get("outcome") not in ("passed", "skipped")]
+        if not all(isinstance(t, dict) for t in tests):
+            return f"tests holds an entry that is not an object in {folder}"
+        bad = [t.get("name", "?") for t in tests if t.get("outcome") not in ("passed", "skipped")]
         if bad:
             return f"tests did not pass in {folder}: {', '.join(map(str, bad))}"
-        if isinstance(counts, dict):
+        if not any(t.get("outcome") == "passed" for t in tests):
+            return f"tests has no passed test in {folder}"
+        if counts is not None:
             for key in OUTCOMES:
                 if counts.get(key, 0) != sum(t.get("outcome") == key for t in tests):
                     return f"counts.{key} does not match tests in {folder}"
@@ -68,8 +79,8 @@ def check(reports: str, inputs: list[str], ref: str, version: str | None) -> str
     for required in ("results.json", "report.html"):
         if required not in present:
             raise ValueError(f"missing file {required} in {folder}")
-    if "panel.xhtml" not in present and not any(re.fullmatch(r"panels/[^/]+\.xhtml", p) for p in present):
-        raise ValueError(f"missing file panel.xhtml (or panels/*.xhtml) in {folder}")
+    if not any(p.endswith(".xhtml") for p in present):
+        raise ValueError(f"missing file *.xhtml (at least one panel) in {folder}")
     try:
         data = json.loads(git("show", f"{ref}:{folder}/results.json").stdout)
     except json.JSONDecodeError as error:
@@ -81,9 +92,15 @@ def check(reports: str, inputs: list[str], ref: str, version: str | None) -> str
         raise ValueError(f"commit is not a full lowercase hex hash in {folder}/results.json")
     if not commit.startswith(FOLDER.fullmatch(name)["sha"]):
         raise ValueError(f"commit {commit} does not match the folder name {folder}")
+    if git("cat-file", "-e", f"{commit}^{{commit}}", check=False).returncode != 0:
+        raise ValueError(f"evidence commit {commit} of {folder} is not in this clone; "
+                         "fetch full history (for example actions/checkout fetch-depth: 0)")
     if git("merge-base", "--is-ancestor", commit, ref, check=False).returncode != 0:
         raise ValueError(f"commit {commit} of {folder} is not an ancestor of {ref}")
-    changed = git("diff", "--name-only", commit, ref, "--", *inputs).stdout.splitlines()
+    for path in inputs:
+        if not any(git("ls-tree", "-r", "--name-only", at, "--", path).stdout for at in (commit, ref)):
+            raise ValueError(f"input {path} matches nothing at {commit} or {ref}")
+    changed = git("diff", "--name-only", commit, ref, "--", *inputs, f":(exclude){reports}").stdout.splitlines()
     if changed:
         raise ValueError(f"inputs changed between {commit} and {ref}:\n  - " + "\n  - ".join(changed))
     return f"ok: {folder} covers {ref} (evidence commit {commit})"
@@ -94,7 +111,7 @@ def main() -> int:
     parser.add_argument("--reports", required=True, help="report family folder, e.g. site/reports/integration")
     parser.add_argument("--inputs", required=True, nargs="+", help="paths whose change invalidates evidence")
     parser.add_argument("--produce", required=True, help="command that produces the report")
-    parser.add_argument("--version", help="only consider reports for this X.Y.Z version")
+    parser.add_argument("--version", help="only consider reports for this version, e.g. 1.2.3 or 1.2.3-rc.1")
     parser.add_argument("--ref", default="HEAD")
     args = parser.parse_args()
     try:

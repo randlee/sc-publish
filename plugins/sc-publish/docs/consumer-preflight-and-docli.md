@@ -113,16 +113,21 @@ require that the newest report still covers the release commit:
 ```
 
 Reports are folders `<reports>/<YYYYMMDDTHHMMSSZ>[-v<version>]-<sha>/` holding
-`results.json` (`commit`, `status`, optional `counts`/`tests`), `report.html`
-and one panel per run (`panel.xhtml` or `panels/*.xhtml`), all read from git at
-`--ref` (default `HEAD`). `--version X.Y.Z` considers only that version's
-folders.
+`results.json` (`commit`, `status`, and `counts` and/or `tests` showing at least
+one passed test), `report.html` and one or more `*.xhtml` panels (one per run)
+anywhere in the folder, all read from git at `--ref` (default `HEAD`).
+`--version` (for example `1.2.3` or `1.2.3-rc.1`) considers only that
+version's folders.
 
 Freshness rule: the newest report passes when its status is `PASS`, its commit
-is an ancestor of `--ref`, and no `--inputs` path changed between that commit
-and `--ref`. A publish-only fix (release config, workflows, docs) therefore
-reuses the evidence; a change to any input fails with the changed paths and
-the `--produce` command to run. Nothing runs this unless you declare it.
+is an ancestor of `--ref`, and no `--inputs` path (the `--reports` folder
+itself excluded) changed between that commit and `--ref`. A publish-only fix
+(release config, workflows, docs) therefore reuses the evidence; a change to
+any input fails with the changed paths and the `--produce` command to run, and
+an input that matches nothing fails rather than passing unchecked. Evidence
+produced on a branch that is later squash-merged fails as not an ancestor, so
+commit the evidence on the branch whose history is released. Nothing runs this
+unless you declare it.
 
 ## Consumer-owned reusable workflows (optional)
 

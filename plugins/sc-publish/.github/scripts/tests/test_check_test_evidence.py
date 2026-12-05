@@ -50,13 +50,17 @@ def repo(tmp_path: Path) -> Path:
 
 def add_report(root: Path, commit: str, *, stamp: str = "20261201T120000Z", version: str | None = "1.2.3",
                status: str = "PASS", panels: tuple[str, ...] = ("panel.xhtml",),
-               tests: list[dict] | None = None) -> str:
-    """Commit a report folder for `commit` in sc-lint's layout; return its name."""
+               tests: list[dict] | None = None, results: dict | None = None) -> str:
+    """Commit a report folder for `commit` in sc-lint's layout; return its name.
+
+    `results` replaces the generated results.json body (commit is always set).
+    """
     name = f"{stamp}{f'-v{version}' if version else ''}-{commit[:8]}"
     folder = root / REPORTS / name
     tests = tests if tests is not None else [{"name": "it::t", "outcome": "passed"}]
     counts = {key: sum(t["outcome"] == key for t in tests) for key in ("passed", "failed", "error", "skipped")}
-    write(folder / "results.json", json.dumps({"commit": commit, "status": status, "counts": counts, "tests": tests}))
+    body = {"status": status, "counts": counts, "tests": tests} if results is None else results
+    write(folder / "results.json", json.dumps({"commit": commit, **body}))
     write(folder / "report.html", "<html></html>\n")
     for panel in panels:
         write(folder / panel, "<section/>\n")
@@ -126,7 +130,7 @@ def test_fail_on_failed_tests_with_inconsistent_status(tmp_path: Path) -> None:
 def test_fail_on_missing_panel(tmp_path: Path) -> None:
     root = repo(tmp_path)
     name = add_report(root, git(root, "rev-parse", "HEAD"), panels=())
-    assert_fails(run(root), f"missing file panel.xhtml (or panels/*.xhtml) in {REPORTS}/{name}")
+    assert_fails(run(root), f"missing file *.xhtml (at least one panel) in {REPORTS}/{name}")
 
 
 def test_fail_on_missing_report_html(tmp_path: Path) -> None:
@@ -164,7 +168,8 @@ def test_newest_report_wins_and_version_filter_selects_its_folders(tmp_path: Pat
     # Version 1.2.3 evidence predates the source change, so it is stale at HEAD,
     # but it still covers the commit it was produced for.
     assert_fails(run(root, "--version", "1.2.3"), f"inputs changed between {first} and HEAD")
-    assert run(root, "--version", "1.2.3", "--ref", first).returncode == 1  # report not yet committed there
+    # The report is not yet committed at `first`.
+    assert_fails(run(root, "--version", "1.2.3", "--ref", first), f"no report under {REPORTS} for version 1.2.3 at {first}")
     passing = run(root, "--version", "1.2.3", "--ref", f"{second}~1")
     assert passing.returncode == 0, passing.stderr
     assert_fails(run(root, "--version", "9.9.9"), f"no report under {REPORTS} for version 9.9.9")
@@ -177,6 +182,102 @@ def test_panels_subfolder_holds_one_panel_per_run(tmp_path: Path) -> None:
     result = run(root)
     assert result.returncode == 0, result.stderr
     assert name in result.stdout
+
+
+def test_top_level_panels_one_per_run(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    name = add_report(root, git(root, "rev-parse", "HEAD"), panels=("linux.xhtml", "macos.xhtml"))
+    result = run(root)
+    assert result.returncode == 0, result.stderr
+    assert name in result.stdout
+
+
+def test_prerelease_version_folders_are_found_and_filtered(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    name = add_report(root, git(root, "rev-parse", "HEAD"), version="1.2.3-rc.1")
+    for extra in ((), ("--version", "1.2.3-rc.1")):
+        result = run(root, *extra)
+        assert result.returncode == 0, result.stderr
+        assert name in result.stdout
+    assert_fails(run(root, "--version", "1.2.3"), f"no report under {REPORTS} for version 1.2.3")
+
+
+def test_fail_when_results_show_no_test_ran(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    add_report(root, git(root, "rev-parse", "HEAD"), results={"status": "PASS"})
+    assert_fails(run(root), "results.json has neither counts nor tests")
+
+
+def test_fail_when_counts_show_no_passed_test(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    add_report(root, git(root, "rev-parse", "HEAD"),
+               results={"status": "PASS", "counts": {"passed": 0, "failed": 0, "error": 0, "skipped": 0}})
+    assert_fails(run(root), "counts.passed is below 1")
+
+
+def test_fail_when_every_test_was_skipped(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    add_report(root, git(root, "rev-parse", "HEAD"),
+               results={"status": "PASS", "tests": [{"name": "it::t", "outcome": "skipped"}]})
+    assert_fails(run(root), "tests has no passed test")
+
+
+def test_tests_alone_with_a_passed_test_pass(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    add_report(root, git(root, "rev-parse", "HEAD"),
+               results={"status": "PASS", "tests": [{"name": "it::t", "outcome": "passed"}]})
+    result = run(root)
+    assert result.returncode == 0, result.stderr
+
+
+def test_fail_when_counts_disagree_with_tests(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    add_report(root, git(root, "rev-parse", "HEAD"), results={
+        "status": "PASS", "counts": {"passed": 2, "failed": 0, "error": 0, "skipped": 0},
+        "tests": [{"name": "it::t", "outcome": "passed"}]})
+    assert_fails(run(root), "counts.passed does not match tests")
+
+
+def test_fail_on_a_tests_entry_that_is_not_an_object(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    add_report(root, git(root, "rev-parse", "HEAD"), results={"status": "PASS", "tests": ["x"]})
+    result = run(root)
+    assert_fails(result, "tests holds an entry that is not an object")
+    assert "Traceback" not in result.stderr
+
+
+def test_fail_when_an_input_matches_nothing(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    add_report(root, git(root, "rev-parse", "HEAD"))
+    write(root / "src/lib.rs", "pub fn g() {}\n")
+    commit_all(root, "source change")
+    assert_fails(run(root, inputs=("scr",)), "input scr matches nothing at")
+
+
+def test_inputs_may_cover_the_reports_folder(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    add_report(root, git(root, "rev-parse", "HEAD"))
+    result = run(root, inputs=(".",))
+    assert result.returncode == 0, result.stderr
+    write(root / "docs/readme.md", "changed docs\n")
+    commit_all(root, "docs")
+    result = run(root, inputs=(".",))
+    assert_fails(result, "docs/readme.md")
+    assert REPORTS not in result.stderr.split("inputs changed", 1)[1]
+
+
+def test_shallow_clone_says_the_evidence_commit_is_missing(tmp_path: Path) -> None:
+    source = repo(tmp_path)
+    evidence = git(source, "rev-parse", "HEAD")
+    add_report(source, evidence)
+    write(source / "docs/readme.md", "changed docs\n")
+    commit_all(source, "docs")
+    clone = tmp_path / "shallow"
+    git(tmp_path, "clone", "-q", "--depth", "1", f"file://{source}", str(clone))
+    result = run(clone)
+    assert_fails(result, f"evidence commit {evidence} of {REPORTS}/")
+    assert "is not in this clone; fetch full history" in result.stderr
+    assert "not an ancestor" not in result.stderr
 
 
 def test_reads_the_ref_not_the_working_tree(tmp_path: Path) -> None:
