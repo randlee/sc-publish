@@ -11,6 +11,8 @@ from pathlib import Path
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[3]
 CHECK = "python3 .github/scripts/check_publish_plan.py --manifest release/publish-artifacts.toml"
+# Failure-only backstop; successful tests are driven by child completion.
+HANG_GUARD = 1800
 
 
 def write(path: Path, text: str) -> None:
@@ -39,15 +41,15 @@ def consumer(tmp_path: Path, *, listed: list[str], crates: dict[str, bool], decl
     write(root / "release/publish-preflight.toml", "schema_version = 1\n" + (
         f'[[checks]]\nid = "publish-list"\ndescription = "publish list"\nrun = "{CHECK}"\n'
         if declared else ""))
-    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True, timeout=HANG_GUARD)
     return root
 
 
 def preflight(root: Path) -> subprocess.CompletedProcess[str]:
-    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True, timeout=HANG_GUARD)
     return subprocess.run(
         ["bash", ".github/scripts/run-consumer-preflight.sh"], cwd=root, text=True,
-        capture_output=True, check=False,
+        capture_output=True, check=False, timeout=HANG_GUARD,
         env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}"},
     )
 
@@ -114,11 +116,11 @@ def cargo_dependency_check(
         f'[[crates]]\nartifact = "{name}"\npackage = "{name}"\ncargo_toml = "{name}/Cargo.toml"\n'
         f'publish = true\npublish_order = {order}\n'
         for order, name in enumerate(listed, start=1)))
-    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True, timeout=HANG_GUARD)
     return subprocess.run(
         [sys.executable, str(PACKAGE_ROOT / ".github/scripts/check_publish_plan.py"),
          "--manifest", str(manifest), "--workspace-toml", str(root / "Cargo.toml")],
-        cwd=root, text=True, capture_output=True, check=False,
+        cwd=root, text=True, capture_output=True, check=False, timeout=HANG_GUARD,
         env={**os.environ, "CARGO_NET_OFFLINE": "true"},
     )
 
