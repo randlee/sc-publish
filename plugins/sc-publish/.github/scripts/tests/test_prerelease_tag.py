@@ -87,6 +87,25 @@ manifest = "crates/binding/pyproject.toml"
         with self.assertRaisesRegex(tag.TagError, "DIRTY_TREE"):
             tag.main(["--dry-run"], root=self.work)
 
+    def test_failed_bump_validation_does_not_write_partial_versions(self):
+        self.write(
+            "crates/binding/pyproject.toml",
+            '[project]\nname = "example-binding"\nversion = "9.0.0"\n',
+        )
+        original = (self.work / "Cargo.toml").read_text()
+        with self.assertRaisesRegex(tag.TagError, "LOCKSTEP_EDIT"):
+            tag.apply_patch_bump(self.work, "1.2.3", "1.2.4")
+        self.assertEqual((self.work / "Cargo.toml").read_text(), original)
+
+    def test_unrelated_local_lock_version_is_not_changed(self):
+        lock = self.work / "Cargo.lock"
+        lock.write_text(
+            lock.read_text()
+            + '\n[[package]]\nname = "other-local"\nversion = "1.2.3"\n'
+        )
+        tag.apply_patch_bump(self.work, "1.2.3", "1.2.4")
+        self.assertIn('name = "other-local"\nversion = "1.2.3"', lock.read_text())
+
     def test_collision_patch_bumps_and_pushes_branch_and_tag(self):
         self.assertEqual(
             tag.main(

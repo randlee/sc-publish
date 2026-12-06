@@ -191,14 +191,13 @@ def replace_exactly(path: Path, pattern: str, replacement: str, expected: int) -
 
 
 def apply_patch_bump(root: Path, old: str, new: str) -> list[Path]:
-    """Rewrite every lockstep version site from `old` to `new` and return the files."""
+    """Prepare and apply a lockstep workspace patch bump, failing before writes."""
     old_re = re.escape(old)
     workspace_path = workspace_toml(root)
     lock_path = workspace_path.parent / "Cargo.lock"
-    replace_exactly(
-        root / workspace_path, rf'^version = "{old_re}"$', f'version = "{new}"', 1
-    )
-    workspace = tomllib.loads((root / workspace_path).read_text(encoding="utf-8"))
+    changes: dict[Path, str] = {}
+    workspace_text = (root / workspace_path).read_text(encoding="utf-8")
+    workspace = tomllib.loads(workspace_text)
     members = workspace.get("workspace", {}).get("members", [])
     manifests = sorted(
         {
@@ -207,11 +206,50 @@ def apply_patch_bump(root: Path, old: str, new: str) -> list[Path]:
             for manifest in (root / workspace_path.parent).glob(f"{member}/Cargo.toml")
         }
     )
-    changed_manifests = []
+    if (root / workspace_path) not in manifests and workspace.get("package"):
+        manifests.append(root / workspace_path)
+    section = re.search(
+        r"(?ms)^\[workspace\.package\]\s*$(.*?)(?=^\[|\Z)", workspace_text
+    )
+    if section is None:
+        raise TagError("LOCKSTEP_EDIT", "workspace package section missing")
+    updated_section, count = re.subn(
+        rf'(?m)^version = "{old_re}"$', f'version = "{new}"', section.group(), count=1
+    )
+    if count != 1:
+        raise TagError("LOCKSTEP_EDIT", "workspace version does not match")
+    changes[workspace_path] = (
+        workspace_text[: section.start()]
+        + updated_section
+        + workspace_text[section.end() :]
+    )
+    local_names = set()
     for manifest in manifests:
-        text = manifest.read_text(encoding="utf-8")
-        # Only local path dependencies at the old workspace version are changed.
-        pattern = rf"(?m)^(?=[^\n]*\bpath\s*=)(?=[^\n]*\bversion\s*=)[^\n]+$"
+        relative = manifest.relative_to(root)
+        text = changes.get(relative, manifest.read_text(encoding="utf-8"))
+        package = tomllib.loads(text).get("package", {})
+        version = package.get("version")
+        if isinstance(package.get("name"), str) and (
+            version == old or version == {"workspace": True}
+        ):
+            local_names.add(package["name"])
+        if version == old:
+            section = re.search(r"(?ms)^\[package\]\s*$(.*?)(?=^\[|\Z)", text)
+            if section is None:
+                raise TagError("LOCKSTEP_EDIT", f"{relative}: package section missing")
+            updated, count = re.subn(
+                rf'(?m)^version = "{old_re}"$',
+                f'version = "{new}"',
+                section.group(),
+                count=1,
+            )
+            if count != 1:
+                raise TagError(
+                    "LOCKSTEP_EDIT", f"{relative}: cannot update package version"
+                )
+            text = text[: section.start()] + updated + text[section.end() :]
+        original = changes.get(relative, manifest.read_text(encoding="utf-8"))
+        pattern = r"(?m)^(?=[^\n]*\bpath\s*=)(?=[^\n]*\bversion\s*=)[^\n]+$"
 
         def update_line(match: re.Match[str]) -> str:
             return re.sub(
@@ -220,29 +258,54 @@ def apply_patch_bump(root: Path, old: str, new: str) -> list[Path]:
                 match.group(),
             )
 
-        updated = re.sub(pattern, update_line, text)
-        if updated != text:
-            manifest.write_text(updated, encoding="utf-8")
-            changed_manifests.append(manifest.relative_to(root))
-    pyprojects = python_projects(root)
-    for pyproject in pyprojects:
-        replace_exactly(
-            root / pyproject, rf'^version = "{old_re}"$', f'version = "{new}"', 1
+        text = re.sub(pattern, update_line, text)
+        if text != original or relative in changes:
+            changes[relative] = text
+    # The workspace root may declare path dependencies even without a root package.
+    root_text = changes[workspace_path]
+    changes[workspace_path] = re.sub(
+        r"(?m)^(?=[^\n]*\bpath\s*=)(?=[^\n]*\bversion\s*=)[^\n]+$",
+        lambda match: re.sub(
+            rf'(version\s*=\s*")(=?)' + old_re + r'(")',
+            rf"\g<1>\g<2>{new}\g<3>",
+            match.group(),
+        ),
+        root_text,
+    )
+    for path in dict.fromkeys(python_projects(root)):
+        text = (root / path).read_text(encoding="utf-8")
+        updated, count = re.subn(
+            rf'(?m)^version = "{old_re}"$', f'version = "{new}"', text
         )
+        if count != 1:
+            raise TagError(
+                "LOCKSTEP_EDIT", f"{path}: expected one version site, found {count}"
+            )
+        changes[path] = updated
     lock = (root / lock_path).read_text(encoding="utf-8")
     blocks = lock.split("\n[[package]]\n")
     changed = 0
     for index, block in enumerate(blocks):
+        name = re.search(r'(?m)^name = "([^"]+)"$', block)
         if (
-            f'version = "{old}"' in block.split("\n")
+            name
+            and name.group(1) in local_names
+            and f'version = "{old}"' in block.split("\n")
             and "\nsource = " not in f"\n{block}"
         ):
             blocks[index] = block.replace(f'version = "{old}"', f'version = "{new}"', 1)
             changed += 1
     if changed == 0:
-        raise TagError("LOCKSTEP_EDIT", f"{lock_path}: no workspace package at {old}")
-    (root / lock_path).write_text("\n[[package]]\n".join(blocks), encoding="utf-8")
-    return [workspace_path, *changed_manifests, *pyprojects, lock_path]
+        raise TagError(
+            "LOCKSTEP_EDIT", f"{lock_path}: no matching workspace packages at {old}"
+        )
+    lock = "\n[[package]]\n".join(blocks)
+    for name in local_names:
+        lock = lock.replace(f'"{name} {old}"', f'"{name} {new}"')
+    changes[lock_path] = lock
+    for path, contents in changes.items():
+        (root / path).write_text(contents, encoding="utf-8")
+    return list(changes)
 
 
 def registry_published_default(root: Path) -> RegistryCheck:
