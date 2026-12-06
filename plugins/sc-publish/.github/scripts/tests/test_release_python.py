@@ -62,7 +62,10 @@ def test_workflow_reuses_maturin_zig_and_declares_all_build_dependencies():
     assert '--compatibility "manylinux_${WHEEL_MANYLINUX}" --zig' in declared["run"]
     assert '--target "$WHEEL_TARGET"' in declared["run"]
     assert declared["env"]["MACOSX_DEPLOYMENT_TARGET"] == "${{ matrix.deployment_target }}"
-    assert 'maturin[zig]==1.9.4' in (root / "actions/setup-python-release-build/action.yml").read_text()
+    setup = yaml.safe_load((root / "actions/setup-python-release-build/action.yml").read_text())
+    installs = {step["name"]: step["run"] for step in setup["runs"]["steps"] if step.get("name", "").startswith("Install maturin")}
+    assert installs["Install maturin with Zig support"] == "python -m pip install maturin==1.16.0 ziglang==0.17.1"
+    assert installs["Install maturin"] == "python -m pip install maturin==1.16.0"
     assert "has_release_binaries" in release["jobs"]["build"]["if"]
     github_release = release["jobs"]["release"]
     assert {"build-python-wheels", "build-python-sdists", "build-npm"} <= set(github_release["needs"])
@@ -224,3 +227,15 @@ def test_nonadopter_preserves_old_linux_policy_and_compound_subset_matching():
     verify_platforms(distribution, [Path("example-1.2.3-cp39-abi3-manylinux_2_28_x86_64.linux_x86_64.whl")])
     with pytest.raises(ValueError, match="manylinux=2_28"):
         wheel_targets({"wheels": [{**TARGETS[0], "manylinux": "2_34", "platform": "manylinux_2_34_x86_64"}]})
+
+
+def test_every_release_maturin_pin_meets_the_consumer_floor():
+    """A consumer may require maturin>=1.16, e.g. for `include = [{ from = "out-dir" }]`."""
+    import re
+    root = INSTALL.PACKAGE_ROOT / ".github"
+    sources = ["actions/setup-python-release-build/action.yml", "workflows/release.yml",
+               "workflows/pypi-publish.yml", "scripts/setup_sc_lint_source.py"]
+    pins = {name: re.findall(r"(?:maturin(?:\[zig\])?==|MATURIN_VERSION = ')([0-9.]+)",
+                             (root / name).read_text()) for name in sources}
+    assert all(pins.values()), pins
+    assert {version for found in pins.values() for version in found} == {"1.16.0"}, pins
