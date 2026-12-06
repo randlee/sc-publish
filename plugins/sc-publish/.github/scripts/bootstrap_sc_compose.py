@@ -7,6 +7,7 @@ import argparse
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 
@@ -76,6 +77,14 @@ def version_at_least(installed: str | None, minimum: str) -> bool:
     return actual >= required and (
         actual > required or not suffix or suffix.startswith(("+", ".post"))
     )
+
+
+def manifest_minimum(path: Path | None) -> str | None:
+    """Read the optional floor from the existing release manifest."""
+    if path is None or not path.is_file():
+        return None
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    return data.get("project", {}).get("sc_compose_min_version")
 
 
 def provision_pinned_wheel(python: Path, minimum: str | None = None) -> None:
@@ -170,6 +179,7 @@ def main() -> int:
     parser.add_argument(
         "--minimum-version", help="opt in to a minimum sc-compose wheel version"
     )
+    parser.add_argument("--manifest", type=Path, help="optional release manifest containing the renderer floor")
     parser.add_argument(
         "--write-cli",
         action="store_true",
@@ -181,7 +191,7 @@ def main() -> int:
     if not python.is_file():
         subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
 
-    provision_pinned_wheel(python, args.minimum_version)
+    provision_pinned_wheel(python, args.minimum_version or manifest_minimum(args.manifest))
     if args.write_cli:
         write_cli_wrapper(venv, python)
     print(python)

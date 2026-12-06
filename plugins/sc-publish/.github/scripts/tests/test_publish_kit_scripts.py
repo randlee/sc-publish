@@ -322,6 +322,28 @@ class ReleaseScriptTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "invalid sc-compose minimum"):
             BOOTSTRAP.provision_pinned_wheel(python, "invalid")
 
+    def test_action_reads_optional_floor_from_release_manifest(self) -> None:
+        action = (PACKAGE_ROOT / ".github/actions/setup-renderer/action.yml").read_text()
+        self.assertIn('--manifest "${GITHUB_WORKSPACE}/release/publish-artifacts.toml"', action)
+        with tempfile.TemporaryDirectory() as temporary:
+            import os
+            root = Path(temporary)
+            manifest = root / "release/publish-artifacts.toml"
+            manifest.parent.mkdir()
+            bindir = root / "bin"
+            bindir.mkdir()
+            python = bindir / "python3"
+            python.write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$GITHUB_WORKSPACE/argv"\nmkdir -p "$RUNNER_TEMP/publish-renderer/bin"\ntouch "$RUNNER_TEMP/publish-renderer/bin/renderer"\nchmod +x "$RUNNER_TEMP/publish-renderer/bin/renderer"\n')
+            python.chmod(0o755)
+            script = "\n".join(line[8:] for line in action.split("      run: |\n", 1)[1].splitlines())
+            env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", GITHUB_WORKSPACE=str(root), RUNNER_TEMP=str(root / "tmp"), GITHUB_OUTPUT=str(root / "output"), GITHUB_ENV=str(root / "env"))
+            for content, expected in ((None, None), ('[project]\nname="x"\n', None), ('[project]\nsc_compose_min_version="1.9.0"\n', "1.9.0")):
+                if content is not None:
+                    manifest.write_text(content)
+                subprocess.run(["bash", "-c", script], env=env, check=True)
+                self.assertIn(str(manifest), (root / "argv").read_text())
+                self.assertEqual(BOOTSTRAP.manifest_minimum(manifest), expected)
+
     def test_bootstrap_replaces_any_existing_non_pinned_wheel(self) -> None:
         python = Path("/tmp/sc-compose-python")
         with (

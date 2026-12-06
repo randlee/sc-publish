@@ -691,6 +691,7 @@ def template_values(values: dict[str, object]) -> dict[str, object]:
     template_project.setdefault("workspace_toml", "")
     template_project.setdefault("rust_toolchain", "")
     template_project.setdefault("sc_lint_source_revision", "")
+    template_project.setdefault("sc_compose_min_version", "")
     prerelease = values.get("prerelease")
     template_prerelease = (
         _toml_scalars(
@@ -739,6 +740,7 @@ def template_values(values: dict[str, object]) -> dict[str, object]:
         "has_workspace_toml": "workspace_toml" in project,
         "has_rust_toolchain": "rust_toolchain" in project,
         "has_sc_lint_source_revision": "sc_lint_source_revision" in project,
+        "has_sc_compose_min_version": "sc_compose_min_version" in project,
         "has_prerelease": "prerelease" in values,
         "has_archive_verification": "archive_verification" in values,
         "archive_verification": _toml_literal(values.get("archive_verification", [])),

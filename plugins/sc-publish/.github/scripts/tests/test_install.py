@@ -271,7 +271,11 @@ class InstallValuesTests(unittest.TestCase):
             values = self.valid_values()
             values["project"]["sc_compose_min_version"] = "1.9.0"
             path.write_text(json.dumps(values))
-            self.assertEqual(INSTALL.load_install_values(path)["project"]["sc_compose_min_version"], "1.9.0")
+            loaded = INSTALL.load_install_values(path)
+            self.assertEqual(loaded["project"]["sc_compose_min_version"], "1.9.0")
+            rendered = Path(directory) / "artifacts.toml"
+            INSTALL.render_template(Path("release/publish-artifacts.toml.j2"), loaded, rendered)
+            self.assertEqual(tomllib.loads(rendered.read_text())["project"]["sc_compose_min_version"], "1.9.0")
             values["project"]["sc_compose_min_version"] = "1.9"
             path.write_text(json.dumps(values))
             with self.assertRaisesRegex(Exception, "sc_compose_min_version"):
