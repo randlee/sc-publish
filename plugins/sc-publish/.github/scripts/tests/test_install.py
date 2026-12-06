@@ -265,6 +265,18 @@ class InstallValuesTests(unittest.TestCase):
                 with self.assertRaisesRegex(Exception, "sc_lint_source_revision"):
                     INSTALL.load_install_values(path)
 
+    def test_renderer_minimum_accepts_stable_version_and_rejects_invalid(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            values = self.valid_values()
+            values["project"]["sc_compose_min_version"] = "1.9.0"
+            path.write_text(json.dumps(values))
+            self.assertEqual(INSTALL.load_install_values(path)["project"]["sc_compose_min_version"], "1.9.0")
+            values["project"]["sc_compose_min_version"] = "1.9"
+            path.write_text(json.dumps(values))
+            with self.assertRaisesRegex(Exception, "sc_compose_min_version"):
+                INSTALL.load_install_values(path)
+
     def test_optional_source_revision_round_trips_without_changing_default(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -10,10 +10,10 @@ import sys
 from pathlib import Path
 
 
-# The minimum renderer version used by every Python invocation in this
+# The one exact renderer version used by every Python invocation in this
 # package. The published wheel provides bindings only; publisher agents use
 # their consumer's CLI and do not import these bindings directly.
-SC_COMPOSE_VERSION = "1.9.0"
+SC_COMPOSE_VERSION = "1.5.0"
 
 
 def python_path(venv: Path) -> Path:
@@ -38,30 +38,17 @@ def installed_version(python: Path) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def supported_version(installed: str | None) -> bool:
-    """Accept stable and post releases at or above the supported floor."""
-    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(.*)", installed or "")
-    if not match:
-        return False
-    numeric = tuple(map(int, match.groups()[:3]))
-    return numeric >= (1, 9, 0) and (
-        numeric > (1, 9, 0)
-        or not match.group(4)
-        or match.group(4).startswith(("+", ".post"))
-    )
-
-
 def require_pinned_version(installed: str) -> None:
-    """Fail unless the managed wheel satisfies the package floor."""
-    if not supported_version(installed):
+    """Fail unless the managed wheel exactly matches the package contract."""
+    if installed != SC_COMPOSE_VERSION:
         raise SystemExit(
             "managed environment has incompatible sc-compose wheel: "
-            f"found {installed!r}; required at least {SC_COMPOSE_VERSION}."
+            f"found {installed!r}; required exactly {SC_COMPOSE_VERSION}."
         )
 
 
 def install_pinned_wheel(python: Path) -> None:
-    """Install a supported wheel version."""
+    """Install the one wheel version the package supports."""
     subprocess.run(
         [
             str(python),
@@ -69,17 +56,54 @@ def install_pinned_wheel(python: Path) -> None:
             "pip",
             "install",
             "--disable-pip-version-check",
-            f"sc-compose>={SC_COMPOSE_VERSION}",
+            f"sc-compose=={SC_COMPOSE_VERSION}",
         ],
         check=True,
         stdout=sys.stderr,
     )
 
 
-def provision_pinned_wheel(python: Path) -> None:
-    """Install or replace a managed wheel below the supported floor."""
+def version_at_least(installed: str | None, minimum: str) -> bool:
+    """Compare release versions, rejecting prereleases at the minimum."""
+    pattern = r"(\d+)\.(\d+)\.(\d+)(.*)"
+    current = re.fullmatch(pattern, installed or "")
+    floor = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", minimum)
+    if not current or not floor:
+        return False
+    actual = tuple(map(int, current.groups()[:3]))
+    required = tuple(map(int, floor.groups()))
+    suffix = current.group(4)
+    return actual >= required and (
+        actual > required or not suffix or suffix.startswith(("+", ".post"))
+    )
+
+
+def provision_pinned_wheel(python: Path, minimum: str | None = None) -> None:
+    """Install or replace a managed wheel until it exactly matches the pin."""
+    if minimum is not None and not version_at_least(minimum, minimum):
+        raise SystemExit(f"invalid sc-compose minimum version: {minimum!r}")
     existing = installed_version(python)
-    if not supported_version(existing):
+    if minimum is not None:
+        if not version_at_least(existing, minimum):
+            subprocess.run(
+                [
+                    str(python),
+                    "-m",
+                    "pip",
+                    "install",
+                    "--disable-pip-version-check",
+                    f"sc-compose>={minimum}",
+                ],
+                check=True,
+                stdout=sys.stderr,
+            )
+            existing = installed_version(python)
+        if not version_at_least(existing, minimum):
+            raise SystemExit(
+                f"managed environment has incompatible sc-compose wheel: found {existing!r}; required at least {minimum}."
+            )
+        return
+    if existing != SC_COMPOSE_VERSION:
         install_pinned_wheel(python)
         existing = installed_version(python)
     if existing is None:
@@ -144,6 +168,9 @@ def main() -> int:
         "--venv", required=True, type=Path, help="managed virtual environment"
     )
     parser.add_argument(
+        "--minimum-version", help="opt in to a minimum sc-compose wheel version"
+    )
+    parser.add_argument(
         "--write-cli",
         action="store_true",
         help="also write a sc-compose render compatible CLI into the venv",
@@ -154,7 +181,7 @@ def main() -> int:
     if not python.is_file():
         subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
 
-    provision_pinned_wheel(python)
+    provision_pinned_wheel(python, args.minimum_version)
     if args.write_cli:
         write_cli_wrapper(venv, python)
     print(python)

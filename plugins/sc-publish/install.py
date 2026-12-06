@@ -186,6 +186,10 @@ def load_install_values(path: Path) -> dict[str, object]:
             raise argparse.ArgumentTypeError(str(error)) from error
 
     project = _require_mapping(values.get("project"), "project")
+    if "sc_compose_min_version" in project:
+        minimum = _require_string(project["sc_compose_min_version"], "project.sc_compose_min_version")
+        if not re.fullmatch(r"\d+\.\d+\.\d+", minimum):
+            raise argparse.ArgumentTypeError("project.sc_compose_min_version must be a stable major.minor.patch version")
     for field in ("name", "archive_prefix", "description", "homepage", "license"):
         _require_string(project.get(field), f"project.{field}")
     for field in ("readme_dependency_crate", "workspace_toml", "rust_toolchain"):

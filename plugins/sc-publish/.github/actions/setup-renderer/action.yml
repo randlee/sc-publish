@@ -12,9 +12,12 @@ runs:
       run: |
         set -euo pipefail
         venv="${RUNNER_TEMP}/publish-renderer"
+        minimum="$(python3 -c 'import json,os,pathlib; p=pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"release/sc-publish-consumer-input.json"; print(json.loads(p.read_text()).get("project", {}).get("sc_compose_min_version", "") if p.is_file() else "")')"
+        args=()
+        if [[ -n "$minimum" ]]; then args+=(--minimum-version "$minimum"); fi
         python3 "${GITHUB_WORKSPACE}/.github/scripts/bootstrap_sc_compose.py" \
           --venv "${venv}" \
-          --write-cli
+          --write-cli "${args[@]}"
         renderer="${venv}/bin/renderer"
         test -x "${renderer}" || {
           echo "Bootstrapped renderer CLI is missing at ${renderer}" >&2

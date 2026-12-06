@@ -21,7 +21,7 @@ customization mechanism.
 Installation is three commands, run from the consumer repository root:
 
 ```bash
-# 1. Provision a sc-compose renderer wheel at version 1.9.0 or newer into a virtualenv.
+# 1. Provision the exact pinned sc-compose 1.5.0 renderer wheel into a virtualenv.
 python plugins/sc-publish/.github/scripts/bootstrap_sc_compose.py --venv <venv>
 
 # 2. Install: copy every kit file byte-for-byte and render the release
@@ -31,6 +31,11 @@ python plugins/sc-publish/.github/scripts/bootstrap_sc_compose.py --venv <venv>
 # 3. Verify: a repeat dry-run must report no drift (exit 0).
 <venv>/bin/python plugins/sc-publish/install.py --dry-run --input <consumer-input.json> <repo>
 ```
+
+To opt into a newer minimum wheel, set `project.sc_compose_min_version` in
+`release/sc-publish-consumer-input.json`; the setup action retains any installed
+wheel meeting that floor. The bootstrap also accepts `--minimum-version` for
+manual use. Without an opt-in the existing exact 1.5.0 default remains.
 
 The consumer input JSON is the single reviewable declaration of everything
 repository-specific: project identity, release targets, crates, release
