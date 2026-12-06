@@ -19,7 +19,7 @@ and [`channel-contracts.md`](../.claude/skills/publishing/ref/channel-contracts.
 
 1. `release/sc-publish-pin.toml`: copy `release/sc-publish-pin.toml.example` and set the 40-character kit SHA.
 2. `release/sc-publish-consumer-input.json`: the only release manifest. Start from the minimum JSON below.
-3. the kit-provided `.github/scripts/prerelease_tag.py`: when opting into GitHub prereleases.
+3. the kit-provided `.github/scripts/prerelease_tag.py` for Rust workspaces when opting into GitHub prereleases (other projects provide their own `tag_script`).
 
 Never edit a file that `install.py` writes. That covers every copied kit file (`.github/`, `.claude/`, `.codex/`, `.cursor/`, `docs/`, `README.sc-publish.md`, the starter templates under `release/homebrew/` and `release/scoop/`) and the three rendered files (`release/publish-artifacts.toml`, `release/publish-channel-contracts.toml`, `release/publish-preflight.toml`). To change anything, edit the JSON or the pin and re-run install. A repeat `--dry-run` must exit 0.
 

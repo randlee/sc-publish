@@ -94,6 +94,35 @@ manifest = "crates/binding/pyproject.toml"
         with self.assertRaisesRegex(tag.TagError, "DIRTY_TREE"):
             tag.main(["--dry-run"], root=self.work)
 
+    def test_workspace_manifest_defaults_to_root_cargo_toml(self):
+        manifest = self.work / "release/publish-artifacts.toml"
+        manifest.write_text(
+            manifest.read_text().replace('workspace_toml = "Cargo.toml"\n', "")
+        )
+        self.assertEqual(tag.workspace_version(self.work), "1.2.3")
+
+    def test_nonmember_dependency_version_is_preserved(self):
+        manifest = self.work / "crates/binding/Cargo.toml"
+        manifest.write_text(
+            manifest.read_text()
+            + 'other = { path = "../../external", version = "1.2.3" }\n'
+        )
+        tag.apply_patch_bump(self.work, "1.2.3", "1.2.4")
+        self.assertIn(
+            'other = { path = "../../external", version = "1.2.3" }',
+            manifest.read_text(),
+        )
+
+    def test_table_form_member_dependency_refuses_without_partial_edits(self):
+        manifest = self.work / "crates/binding/Cargo.toml"
+        manifest.write_text(
+            '[package]\nname = "binding-example"\nversion.workspace = true\n[dependencies.core-example]\npath = "../core"\nversion = "1.2.3"\n'
+        )
+        before = (self.work / "Cargo.toml").read_text()
+        with self.assertRaisesRegex(tag.TagError, "member path dependency"):
+            tag.apply_patch_bump(self.work, "1.2.3", "1.2.4")
+        self.assertEqual((self.work / "Cargo.toml").read_text(), before)
+
     def test_failed_bump_validation_does_not_write_partial_versions(self):
         self.write(
             "crates/binding/pyproject.toml",

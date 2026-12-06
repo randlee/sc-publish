@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Select, commit and tag one immutable GitHub prerelease for sc-publish consumers.
 
-This is the consumer-owned `[prerelease].tag_script` required by the sc-publish
+This is the kit-provided default `[prerelease].tag_script` used by the sc-publish
 prerelease skill. It never takes a version argument. Policy:
 
 * The workspace version (`Cargo.toml` `[workspace.package]`) is used as-is only
@@ -38,7 +38,7 @@ MANIFEST = Path("release/publish-artifacts.toml")
 
 def workspace_toml(root: Path) -> Path:
     manifest = tomllib.loads((root / MANIFEST).read_text(encoding="utf-8"))
-    path = Path(manifest["project"]["workspace_toml"])
+    path = Path(manifest["project"].get("workspace_toml", "Cargo.toml"))
     if path.is_absolute() or ".." in path.parts:
         raise TagError("MANIFEST_INVALID", "workspace_toml must be repository-relative")
     return path
@@ -136,7 +136,9 @@ def check_branch(root: Path, protected: Sequence[str]) -> str:
             f"{branch!r} is protected ({', '.join(protected)}); use a feature branch",
         )
     if run_git(["status", "--porcelain", "--untracked-files=normal"], root).strip():
-        raise TagError("DIRTY_TREE", "tracked files have uncommitted changes")
+        raise TagError(
+            "DIRTY_TREE", "tracked or untracked files have uncommitted changes"
+        )
     return branch
 
 
@@ -179,17 +181,6 @@ def select_version(
     )
 
 
-def replace_exactly(path: Path, pattern: str, replacement: str, expected: int) -> None:
-    text = path.read_text(encoding="utf-8")
-    new, count = re.subn(pattern, replacement, text, flags=re.MULTILINE)
-    if count != expected:
-        raise TagError(
-            "LOCKSTEP_EDIT",
-            f"{path}: expected {expected} version site(s), found {count}",
-        )
-    path.write_text(new, encoding="utf-8")
-
-
 def apply_patch_bump(root: Path, old: str, new: str) -> list[Path]:
     """Prepare and apply a lockstep workspace patch bump, failing before writes."""
     old_re = re.escape(old)
@@ -224,6 +215,42 @@ def apply_patch_bump(root: Path, old: str, new: str) -> list[Path]:
         + workspace_text[section.end() :]
     )
     local_names = set()
+    member_dirs = {manifest.parent.resolve() for manifest in manifests}
+
+    def rewrite_member_pins(text: str, base: Path) -> str:
+        pattern = r"(?m)^(?=[^\n]*\bpath\s*=)(?=[^\n]*\bversion\s*=)[^\n]+$"
+
+        def update_line(match: re.Match[str]) -> str:
+            path = re.search(r'\bpath\s*=\s*"([^"]+)"', match.group())
+            if not path or (base / path.group(1)).resolve() not in member_dirs:
+                return match.group()
+            return re.sub(
+                rf'(version\s*=\s*")(=?)' + old_re + r'(")',
+                rf"\g<1>\g<2>{new}\g<3>",
+                match.group(),
+            )
+
+        return re.sub(pattern, update_line, text)
+
+    def check_member_pins(value: object, base: Path, relative: Path) -> None:
+        if isinstance(value, dict):
+            path, version = value.get("path"), value.get("version")
+            if (
+                isinstance(path, str)
+                and isinstance(version, str)
+                and version.lstrip("=") == old
+                and (base / path).resolve() in member_dirs
+            ):
+                raise TagError(
+                    "LOCKSTEP_EDIT",
+                    f"{relative}: member path dependency needs manual version update",
+                )
+            for child in value.values():
+                check_member_pins(child, base, relative)
+        elif isinstance(value, list):
+            for child in value:
+                check_member_pins(child, base, relative)
+
     for manifest in manifests:
         relative = manifest.relative_to(root)
         text = changes.get(relative, manifest.read_text(encoding="utf-8"))
@@ -249,29 +276,19 @@ def apply_patch_bump(root: Path, old: str, new: str) -> list[Path]:
                 )
             text = text[: section.start()] + updated + text[section.end() :]
         original = changes.get(relative, manifest.read_text(encoding="utf-8"))
-        pattern = r"(?m)^(?=[^\n]*\bpath\s*=)(?=[^\n]*\bversion\s*=)[^\n]+$"
-
-        def update_line(match: re.Match[str]) -> str:
-            return re.sub(
-                rf'(version\s*=\s*")(=?)' + old_re + r'(")',
-                rf"\g<1>\g<2>{new}\g<3>",
-                match.group(),
-            )
-
-        text = re.sub(pattern, update_line, text)
+        text = rewrite_member_pins(text, manifest.parent)
         if text != original or relative in changes:
             changes[relative] = text
-    # The workspace root may declare path dependencies even without a root package.
-    root_text = changes[workspace_path]
-    changes[workspace_path] = re.sub(
-        r"(?m)^(?=[^\n]*\bpath\s*=)(?=[^\n]*\bversion\s*=)[^\n]+$",
-        lambda match: re.sub(
-            rf'(version\s*=\s*")(=?)' + old_re + r'(")',
-            rf"\g<1>\g<2>{new}\g<3>",
-            match.group(),
-        ),
-        root_text,
+    # Workspace dependencies use paths relative to the workspace manifest.
+    changes[workspace_path] = rewrite_member_pins(
+        changes[workspace_path], (root / workspace_path).parent
     )
+    for relative in {
+        workspace_path,
+        *(manifest.relative_to(root) for manifest in manifests),
+    }:
+        text = changes.get(relative, (root / relative).read_text(encoding="utf-8"))
+        check_member_pins(tomllib.loads(text), (root / relative).parent, relative)
     for path in dict.fromkeys(python_projects(root)):
         text = (root / path).read_text(encoding="utf-8")
         updated, count = re.subn(
