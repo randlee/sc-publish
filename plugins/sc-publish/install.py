@@ -171,6 +171,13 @@ def load_install_values(path: Path) -> dict[str, object]:
     if values.get("schema_version") != 1:
         raise argparse.ArgumentTypeError("schema_version must be 1")
 
+    publish_plan = _require_mapping(values.get("publish_plan", {}), "publish_plan")
+    retry_stated_429 = publish_plan.get("retry_stated_crates_io_429", False)
+    if type(retry_stated_429) is not bool:
+        raise argparse.ArgumentTypeError(
+            "publish_plan.retry_stated_crates_io_429 must be a boolean"
+        )
+
     if "publication_continuity" in values:
         from publication_continuity import configuration as continuity_configuration
         try:
@@ -625,6 +632,7 @@ def template_values(values: dict[str, object]) -> dict[str, object]:
     """Convert validated JSON values to TOML-safe values for the Jinja template."""
     project = _require_mapping(values["project"], "project")
     channels = _require_mapping(values["channels"], "channels")
+    publish_plan = _require_mapping(values.get("publish_plan", {}), "publish_plan")
     converted_channels: dict[str, Any] = {}
     for name in CHANNEL_NAMES:
         if name not in channels:
@@ -712,6 +720,7 @@ def template_values(values: dict[str, object]) -> dict[str, object]:
         _toml_scalars(_require_mapping(check, "preflight_checks entry"))
         for check in _require_array(values.get("preflight_checks", []), "preflight_checks")
     ]
+    retry_stated_429 = publish_plan.get("retry_stated_crates_io_429", False)
 
     return {
         "schema_version": _toml_literal(values["schema_version"]),
@@ -744,6 +753,8 @@ def template_values(values: dict[str, object]) -> dict[str, object]:
         "go_modules": _toml_literal(values.get("go_modules", [])),
         "has_continuity": "publication_continuity" in values,
         "publication_continuity": _toml_literal(values.get("publication_continuity", {})),
+        "has_retry_stated_crates_io_429": retry_stated_429,
+        "retry_stated_crates_io_429": str(retry_stated_429).lower(),
         "has_docli": has_docli,
         "docli": template_docli,
         "preflight_checks": preflight_checks,

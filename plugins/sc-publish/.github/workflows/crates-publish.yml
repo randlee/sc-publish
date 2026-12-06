@@ -100,11 +100,16 @@ jobs:
             local wait_seconds="${2:-0}"
             local cargo_manifest="$3"
             local verify_visibility="${4:-false}"
+            local retry_stated_429="${5:-false}"
             if crate_exists "$crate" "$version"; then
               echo "${crate} ${version} already published; skipping"
               return 0
             fi
-            cargo publish --manifest-path "$cargo_manifest" --locked
+            if [[ "$retry_stated_429" == "true" ]]; then
+              python3 .github/scripts/retry_cargo_publish.py -- cargo publish --manifest-path "$cargo_manifest" --locked
+            else
+              cargo publish --manifest-path "$cargo_manifest" --locked
+            fi
             if [[ "$wait_seconds" != "0" ]]; then
               sleep "$wait_seconds"
             fi
@@ -114,6 +119,6 @@ jobs:
             fi
           }
 
-          while IFS='|' read -r package wait_secs cargo_manifest verify_visibility; do
-            publish_if_missing "$package" "${wait_secs:-0}" "$cargo_manifest" "${verify_visibility:-false}"
+          while IFS='|' read -r package wait_secs cargo_manifest verify_visibility retry_stated_429; do
+            publish_if_missing "$package" "${wait_secs:-0}" "$cargo_manifest" "${verify_visibility:-false}" "${retry_stated_429:-false}"
           done < <(python3 .github/scripts/release_artifacts.py list-publish-plan --include-manifest --include-visibility --manifest "${RELEASE_ARTIFACT_MANIFEST}")
