@@ -12,8 +12,11 @@ required_variables:
   - go_modules
   - has_continuity
   - publication_continuity
+  - has_publish_plan
   - has_retry_stated_crates_io_429
   - retry_stated_crates_io_429
+  - has_verify_collected_assets
+  - verify_collected_assets
   - schema_version
   - project.name
   - project.archive_prefix
@@ -88,9 +91,14 @@ go_modules = {{ go_modules }}
 {% if has_continuity %}
 publication_continuity = {{ publication_continuity }}
 {% endif %}
-{% if has_retry_stated_crates_io_429 %}
+{% if has_publish_plan %}
 [publish_plan]
+{% if has_retry_stated_crates_io_429 %}
 retry_stated_crates_io_429 = {{ retry_stated_crates_io_429 }}
+{% endif %}
+{% if has_verify_collected_assets %}
+verify_collected_assets = {{ verify_collected_assets }}
+{% endif %}
 {% endif %}
 
 [project]

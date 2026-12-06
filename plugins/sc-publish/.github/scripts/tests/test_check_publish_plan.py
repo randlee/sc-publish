@@ -64,7 +64,9 @@ def test_a_repository_that_does_not_declare_the_check_is_unchanged(tmp_path: Pat
         for path in PACKAGE_ROOT.glob(pattern)
         if "check_publish_plan" in path.read_text(encoding="utf-8")
     ]
-    assert kit_callers == []
+    assert len(kit_callers) == 1
+    assert kit_callers[0].name == "release.yml"
+    assert "--asset-dir" in kit_callers[0].read_text(encoding="utf-8")
 
 
 def test_a_declared_check_fails_with_the_difference(tmp_path: Path) -> None:
@@ -88,6 +90,83 @@ def test_a_declared_check_passes_a_matching_list(tmp_path: Path) -> None:
     result = preflight(root)
     assert result.returncode == 0, result.stderr
     assert "ok: the publish list matches" in result.stdout
+
+
+def test_collected_asset_check_is_opt_in_and_checks_wheels_and_archives(tmp_path: Path) -> None:
+    root = consumer(tmp_path, listed=["kept"], crates={"kept": True}, declared=False)
+    manifest = root / "release/publish-artifacts.toml"
+    manifest.write_text(
+        manifest.read_text()
+        + '''
+[project]
+name = "tool"
+archive_prefix = "tool"
+description = "Tool release"
+homepage = "https://example.test/tool"
+license = "MIT"
+
+[[release_targets]]
+target = "x86_64-unknown-linux-gnu"
+os = "ubuntu-latest"
+archive = "tar.gz"
+
+[[release_targets]]
+target = "x86_64-pc-windows-msvc"
+os = "windows-latest"
+archive = "zip"
+
+[[release_binaries]]
+name = "tool"
+
+[[python_packages]]
+artifact = "binding"
+package = "binding"
+manifest = "binding/pyproject.toml"
+module = "binding"
+publish = true
+
+[[python_distributions]]
+name = "binding"
+source = "binding"
+cargo_manifest = "binding/Cargo.toml"
+sdist = true
+wheels = ["ubuntu-latest", "macos-latest"]
+'''
+    )
+    asset_dir = root / "assets"
+    matching = [
+        "tool_1.0.0_x86_64-unknown-linux-gnu.tar.gz",
+        "tool_1.0.0_x86_64-pc-windows-msvc.zip",
+        "binding-1.0.0-cp312-cp312-manylinux_2_28_x86_64.whl",
+        "binding-1.0.0-cp312-cp312-macosx_11_0_arm64.whl",
+    ]
+    for name in matching:
+        write(asset_dir / name, "")
+
+    command = [
+        "python3", ".github/scripts/check_publish_plan.py", "--manifest",
+        "release/publish-artifacts.toml", "--asset-dir", str(asset_dir),
+    ]
+    disabled = subprocess.run(
+        command, cwd=root, text=True, capture_output=True, check=False, timeout=HANG_GUARD
+    )
+    assert (disabled.returncode, disabled.stdout, disabled.stderr) == (0, "", "")
+
+    manifest.write_text(manifest.read_text() + "\n[publish_plan]\nverify_collected_assets = true\n")
+    enabled = subprocess.run(
+        command, cwd=root, text=True, capture_output=True, check=False, timeout=HANG_GUARD
+    )
+    assert enabled.returncode == 0, enabled.stderr
+    assert "ok: the collected release assets match the publish plan" in enabled.stdout
+
+    (asset_dir / matching[1]).unlink()
+    write(asset_dir / "other-1.0.0-py3-none-any.whl", "")
+    mismatch = subprocess.run(
+        command, cwd=root, text=True, capture_output=True, check=False, timeout=HANG_GUARD
+    )
+    assert mismatch.returncode != 0
+    assert "release archive for x86_64-pc-windows-msvc.zip: planned 1, collected 0" in mismatch.stderr
+    assert "wheels for other: planned 0, collected 1" in mismatch.stderr
 
 
 def cargo_dependency_check(

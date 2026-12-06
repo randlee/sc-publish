@@ -8,10 +8,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 from pathlib import Path
 
-from release_manifest import load_manifest
+from release_manifest import (
+    _python_distribution_entries,
+    _release_targets_by_name,
+    _require_project,
+    load_manifest,
+)
+from release_python import wheel_targets
 
 try:
     import tomllib
@@ -20,6 +27,56 @@ except ImportError:
 
 # PyPI refuses uploads carrying this classifier: the Python `publish = false`.
 PRIVATE_CLASSIFIER = "Private :: Do Not Upload"
+
+
+def asset_differences(manifest: dict, asset_dir: Path) -> list[str]:
+    """Compare the planned wheels and release archives with collected files."""
+    files = (
+        sorted(path.name for path in asset_dir.iterdir() if path.is_file())
+        if asset_dir.is_dir()
+        else []
+    )
+    planned_wheels: dict[str, int] = {}
+    distributions = _python_distribution_entries(manifest)
+    for distribution in distributions:
+        for wheel in wheel_targets(
+            distribution, continuity="publication_continuity" in manifest
+        ):
+            key = re.sub(r"[-_.]+", "_", distribution["name"]).lower()
+            planned_wheels[key] = planned_wheels.get(key, 0) + 1
+
+    found_wheels: dict[str, int] = {}
+    for name in files:
+        if name.endswith(".whl"):
+            key = re.sub(r"[-_.]+", "_", name.split("-", 1)[0]).lower()
+            found_wheels[key] = found_wheels.get(key, 0) + 1
+
+    differences = []
+    for key in sorted(planned_wheels.keys() | found_wheels.keys()):
+        planned, found = planned_wheels.get(key, 0), found_wheels.get(key, 0)
+        if planned != found:
+            differences.append(f"wheels for {key}: planned {planned}, collected {found}")
+
+    targets = _release_targets_by_name(manifest) if manifest["release_targets"] else {}
+    if manifest["release_binaries"] and targets:
+        prefix = re.escape(_require_project(manifest)["archive_prefix"])
+        archives = [
+            name for name in files if re.match(rf"^{prefix}_.*\.(?:tar\.gz|zip)$", name)
+        ]
+        planned = {
+            f"{target}.{archive['archive']}": re.compile(
+                rf"^{prefix}_.*_{re.escape(target)}\.{re.escape(archive['archive'])}$"
+            )
+            for target, archive in targets.items()
+        }
+        for label, pattern in sorted(planned.items()):
+            count = sum(1 for name in archives if pattern.match(name))
+            if count != 1:
+                differences.append(f"release archive for {label}: planned 1, collected {count}")
+        for name in archives:
+            if not any(pattern.match(name) for pattern in planned.values()):
+                differences.append(f"release archive not in the publish plan: {name}")
+    return differences
 
 
 def cargo_packages(cargo_toml: Path) -> dict[Path, dict]:
@@ -102,8 +159,22 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--workspace-toml", default="Cargo.toml")
+    parser.add_argument(
+        "--asset-dir", help="compare collected release assets instead of workspace contents"
+    )
     args = parser.parse_args()
     manifest = load_manifest(Path(args.manifest))
+    if args.asset_dir is not None:
+        if not manifest.get("publish_plan", {}).get("verify_collected_assets", False):
+            return 0
+        differences = asset_differences(manifest, Path(args.asset_dir))
+        if differences:
+            raise SystemExit(
+                "collected release assets differ from the publish plan:\n  - "
+                + "\n  - ".join(differences)
+            )
+        print("ok: the collected release assets match the publish plan")
+        return 0
     workspace_toml = Path(args.workspace_toml)
     differences = crate_differences(manifest, workspace_toml)
     differences += python_differences(manifest, workspace_toml.resolve().parent)
