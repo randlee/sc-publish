@@ -1050,6 +1050,7 @@ def test_no_single_repo_concerns_leak_into_kit_workflows_actions_or_scripts() ->
     kit_scripts = (
         "bootstrap_sc_compose.py",
         "publication_continuity.py",
+        "prerelease_tag.py",
         "go_release.py",
         "archive_verification.py",
         "rc_python_compatibility.py",

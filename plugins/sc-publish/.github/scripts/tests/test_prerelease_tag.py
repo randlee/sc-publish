@@ -20,8 +20,15 @@ class PrereleaseTagTests(unittest.TestCase):
         self.work = self.root / "work"
         self.remote = self.root / "remote.git"
         self.work.mkdir()
-        subprocess.run(["git", "init", "-q", str(self.work)], check=True)
+        subprocess.run(
+            ["git", "init", "-q", "--initial-branch=feature/test", str(self.work)],
+            check=True,
+        )
         subprocess.run(["git", "init", "--bare", "-q", str(self.remote)], check=True)
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "tag.gpgsign", "false")
         self.write(
             "release/publish-artifacts.toml",
             """[project]
