@@ -16,6 +16,8 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = PACKAGE_ROOT / ".github/scripts/check_test_evidence.py"
 REPORTS = "site/reports/integration"
 PRODUCE = "just integration-evidence"
+# Failure-only backstop; normal completion is driven by the child process.
+HANG_GUARD = 1800
 ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
 
@@ -27,7 +29,7 @@ def write(path: Path, text: str) -> None:
 
 def git(root: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=root, env=ENV, check=True,
-                          capture_output=True, text=True).stdout.strip()
+                          capture_output=True, text=True, timeout=HANG_GUARD).stdout.strip()
 
 
 def commit_all(root: Path, message: str) -> str:
@@ -71,7 +73,7 @@ def add_report(root: Path, commit: str, *, stamp: str = "20261201T120000Z", vers
 def run(root: Path, *extra: str, inputs: tuple[str, ...] = ("src", "tests")) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(SCRIPT), "--reports", REPORTS, "--inputs", *inputs, "--produce", PRODUCE, *extra],
-        cwd=root, env=ENV, text=True, capture_output=True, check=False,
+        cwd=root, env=ENV, text=True, capture_output=True, check=False, timeout=HANG_GUARD,
     )
 
 
@@ -297,7 +299,7 @@ def test_a_repository_that_does_not_declare_the_check_is_unchanged(tmp_path: Pat
     git(root.parent, "init", "-q", str(root))
     git(root, "add", "-A")
     result = subprocess.run(["bash", ".github/scripts/run-consumer-preflight.sh"], cwd=root,
-                            env=ENV, text=True, capture_output=True, check=False)
+                            env=ENV, text=True, capture_output=True, check=False, timeout=HANG_GUARD)
     assert result.returncode == 0, result.stderr
     assert "evidence" not in result.stdout + result.stderr
     kit_callers = [
@@ -320,10 +322,10 @@ def test_a_declared_check_runs_through_consumer_preflight(tmp_path: Path) -> Non
     write(root / "src/lib.rs", "pub fn h() {}\n")
     commit_all(root, "untested change")
     result = subprocess.run(["bash", ".github/scripts/run-consumer-preflight.sh"], cwd=root,
-                            env=ENV, text=True, capture_output=True, check=False)
+                            env=ENV, text=True, capture_output=True, check=False, timeout=HANG_GUARD)
     assert result.returncode != 0
     assert f"produce the report with: {PRODUCE}" in result.stdout + result.stderr
     add_report(root, git(root, "rev-parse", "HEAD"))
     result = subprocess.run(["bash", ".github/scripts/run-consumer-preflight.sh"], cwd=root,
-                            env=ENV, text=True, capture_output=True, check=False)
+                            env=ENV, text=True, capture_output=True, check=False, timeout=HANG_GUARD)
     assert result.returncode == 0, result.stdout + result.stderr
