@@ -26,6 +26,13 @@ inputs:
   rust_toolchain:
     description: Rust toolchain used for maturin builds (from the manifest build plan).
     required: true
+  rust_components:
+    description: >-
+      Comma-separated rustup components to install on the release toolchain
+      (from the build plan: the repository toolchain file's components).
+      Empty installs none, as before.
+    required: false
+    default: ""
   workspace_toml:
     description: >-
       Manifest-declared release version source (from the build plan): a Cargo
@@ -39,6 +46,7 @@ runs:
     - uses: actions/checkout@v5
       with:
         ref: ${{ inputs.release_ref }}
+        fetch-depth: 0
     - uses: actions/setup-python@v6
       with:
         python-version: ${{ inputs.python_version }}
@@ -46,6 +54,7 @@ runs:
       if: ${{ inputs.build_system == 'maturin' }}
       with:
         toolchain: ${{ inputs.rust_toolchain }}
+        components: ${{ inputs.rust_components }}
     - name: Select installed release Rust toolchain
       if: ${{ inputs.build_system == 'maturin' }}
       shell: bash
