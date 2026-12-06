@@ -631,13 +631,7 @@ def _python_distribution_name_from_wheel(path: Path, expected: set[str]) -> str:
 
 def _python_distribution_name_from_sdist(path: Path, expected: set[str]) -> str | None:
     with tarfile.open(path, "r:gz") as archive:
-        # The sdist spec puts metadata at <name>-<version>/PKG-INFO; setuptools
-        # also ships a copy under <name>.egg-info/, which is not counted.
-        metadata = [
-            member
-            for member in archive.getmembers()
-            if member.name.count("/") == 1 and member.name.endswith("/PKG-INFO")
-        ]
+        metadata = [member for member in archive.getmembers() if member.name.count("/") == 1 and member.name.endswith("/PKG-INFO")]
         if not metadata:
             return None
         if len(metadata) != 1:
