@@ -19,7 +19,7 @@ and [`channel-contracts.md`](../.claude/skills/publishing/ref/channel-contracts.
 
 1. `release/sc-publish-pin.toml`: copy `release/sc-publish-pin.toml.example` and set the 40-character kit SHA.
 2. `release/sc-publish-consumer-input.json`: the only release manifest. Start from the minimum JSON below.
-3. `scripts/prerelease_tag.py`: only if you opt into GitHub prereleases.
+3. the kit-provided `.github/scripts/prerelease_tag.py`: when opting into GitHub prereleases.
 
 Never edit a file that `install.py` writes. That covers every copied kit file (`.github/`, `.claude/`, `.codex/`, `.cursor/`, `docs/`, `README.sc-publish.md`, the starter templates under `release/homebrew/` and `release/scoop/`) and the three rendered files (`release/publish-artifacts.toml`, `release/publish-channel-contracts.toml`, `release/publish-preflight.toml`). To change anything, edit the JSON or the pin and re-run install. A repeat `--dry-run` must exit 0.
 
@@ -292,7 +292,7 @@ A prerelease creates a GitHub prerelease only. It never touches crates.io, PyPI,
   "release_binaries": [{"name": "example"}],
   "prerelease": {
     "tag_prefix": "prerelease/v",
-    "tag_script": "scripts/prerelease_tag.py",
+    "tag_script": ".github/scripts/prerelease_tag.py",
     "install_root": "~/.example-builds",
     "binaries": ["example"],
     "selector_dir": {
@@ -316,7 +316,7 @@ A wheels-only project sets `"release_binaries": []` and `"binaries": []`, and in
 }
 ```
 
-**Tag script:** you write `scripts/prerelease_tag.py`. The kit does not choose the version or create the tag. With `--dry-run`, the script prints its plan and changes nothing. A real run:
+**Tag script:** use the installed `.github/scripts/prerelease_tag.py` for the standard Rust workspace version and tag policy. The `tag_script` extension point still permits an explicit consumer override. With `--dry-run`, the script prints its plan and changes nothing. A real run:
 
 1. picks a version never published, patch-bumping the workspace version if needed;
 2. commits the bump, so the tagged commit's workspace version equals the tag version;
@@ -356,6 +356,6 @@ Every destination is a block in `release/sc-publish-consumer-input.json`. Re-run
 | Scoop | `release_targets`, `release_binaries`, `project.renderer_archive_path`, `channels.scoop` | `SCOOP_BUCKET_TOKEN` (repository) | none | bucket |
 | WinGet | `release_targets`, `release_binaries`, `channels.winget` | `WINGET_GITHUB_TOKEN` (repository) | none | `winget-pkgs` fork; first version merged by hand |
 | npm | `npm_packages`, `channels.npm` | `NPM_TOKEN` (environment) | `npm` | existing npm scope; `package.json` and `package-lock.json` |
-| `/prerelease` | `prerelease`, plus `scripts/prerelease_tag.py` | none | none | none |
+| `/prerelease` | `prerelease`, plus the kit-provided `.github/scripts/prerelease_tag.py` | none | none | none |
 
 Every destination except `/prerelease` needs immutable releases enabled and the `develop`/`main` release-candidate flow. Edit a template only as a copy at a new path.

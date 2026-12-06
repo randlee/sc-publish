@@ -13,8 +13,9 @@ declared Python wheel for every platform, each declared sdist, and
 Scoop, npm, or another consumer-facing channel. The dry run prints the asset
 counts it will verify.
 
-Always invoke the consumer's manifest-declared tag script. That script owns
-the repository's version-selection and tag policy: it may use the current
+Always invoke the manifest-declared tag script. The kit-provided
+`.github/scripts/prerelease_tag.py` implements the standard Rust workspace policy;
+consumers may explicitly select another script through the extension point. It may use the current
 workspace version only when that version has never been published; otherwise
 it must patch-bump before tagging. Reject an explicit version. The script and
 workflow must fail closed rather than overwrite or republish a version.
