@@ -140,6 +140,54 @@ def manifest_rust_toolchain(manifest: dict) -> str:
     return value
 
 
+RUST_COMPONENT_PATTERN = re.compile(r"[A-Za-z0-9_.-]+")
+
+
+def repository_rust_components(root: Path, toolchain: str) -> str:
+    """Return the rustup components the repository's own toolchain file declares.
+
+    Release builds select the manifest toolchain explicitly, so rustup never
+    installs the components a ``rust-toolchain.toml`` (or TOML-form
+    ``rust-toolchain``) asks for. The build installs them on the pinned
+    toolchain instead. A repository without a toolchain file, or whose file
+    declares no components (including the legacy one-line channel form),
+    yields an empty string and builds exactly as before. The kit never fails
+    a release over this file. A file that names a different channel yields
+    an empty string too: rustup installs that channel and its components
+    itself, and they may not exist for the manifest toolchain.
+    """
+    # rustup prefers the legacy name when both files exist.
+    for name in ("rust-toolchain", "rust-toolchain.toml"):
+        path = root / name
+        if not path.is_file():
+            continue
+        try:
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError:
+            return ""  # legacy one-line channel file, or one rustup reports itself
+        table = data.get("toolchain")
+        table = table if isinstance(table, dict) else {}
+        if table.get("channel", toolchain) != toolchain:
+            return ""  # the file's own channel; rustup provisions it as before
+        components = table.get("components", [])
+        if not isinstance(components, list) or not all(
+            isinstance(item, str) and RUST_COMPONENT_PATTERN.fullmatch(item)
+            for item in components
+        ):
+            return ""  # not a shape the kit can pin; build as before
+        return ",".join(components)
+    return ""
+
+
+def manifest_rust_plan(manifest: dict, root: Path) -> dict[str, str]:
+    """Return the pinned release toolchain and the components to install on it."""
+    toolchain = manifest_rust_toolchain(manifest)
+    return {
+        "rust_toolchain": toolchain,
+        "rust_components": repository_rust_components(root, toolchain),
+    }
+
+
 def workspace_members(workspace_toml: Path) -> set[str]:
     data = tomllib.loads(workspace_toml.read_text(encoding="utf-8"))
     return set(data.get("workspace", {}).get("members", []))
