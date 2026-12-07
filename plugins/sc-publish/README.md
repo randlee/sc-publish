@@ -240,6 +240,13 @@ and binary archive expectations are skipped; declared Python and npm build
 failures still prevent release creation. Rust crate and Python distribution
 artifact IDs must remain distinct even when they share a source crate.
 
+Crates.io can pace the first publication of newly named crates with HTTP 429
+and a stated retry time. Consumers may opt in to retrying only those
+`cargo publish` responses by adding `[publish_plan]` with
+`retry_stated_crates_io_429 = true` to `release/publish-artifacts.toml`. The
+default is off; other errors and 429 responses without a stated wait are
+returned immediately.
+
 ### Optional immutable sc-lint source installation
 
 The shared Release Preflight verifies publish concerns only: version

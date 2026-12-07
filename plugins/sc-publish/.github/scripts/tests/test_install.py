@@ -162,6 +162,24 @@ class InstallValuesTests(unittest.TestCase):
                 self.assertEqual(crate.get("verify_registry_visibility"), declared)
                 self.assertEqual("verify_registry_visibility" in crate, declared is not None)
 
+    def test_stated_crates_io_retry_opt_in_round_trips_without_changing_default(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for declared in (None, False, True):
+                values = self.valid_values()
+                if declared is not None:
+                    values["publish_plan"] = {"retry_stated_crates_io_429": declared}
+                source = root / "install.json"
+                source.write_text(json.dumps(values))
+                loaded = INSTALL.load_install_values(source)
+                rendered = root / "artifacts.toml"
+                INSTALL.render_template(Path("release/publish-artifacts.toml.j2"), loaded, rendered)
+                manifest = tomllib.loads(rendered.read_text())
+                self.assertEqual(
+                    manifest.get("publish_plan", {}).get("retry_stated_crates_io_429"),
+                    True if declared else None,
+                )
+
     def test_homebrew_test_binary_defaults_to_first_binary_when_omitted(self) -> None:
         try:
             import sc_compose  # noqa: F401

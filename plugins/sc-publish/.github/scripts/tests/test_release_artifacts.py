@@ -469,6 +469,7 @@ def run_release_gate_readiness(
     for script_name in (
         "release_artifacts.py",
         "release_manifest.py",
+        "retry_cargo_publish.py",
         "release_registry.py",
         "release_credentials.py",
         "release_immutability.py",
@@ -1057,6 +1058,7 @@ def test_no_single_repo_concerns_leak_into_kit_workflows_actions_or_scripts() ->
         "setup_sc_lint_source.py",
         "release_artifacts.py",
         "release_manifest.py",
+        "retry_cargo_publish.py",
         "release_registry.py",
         "check_publish_plan.py",
         "check_test_evidence.py",

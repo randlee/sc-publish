@@ -53,6 +53,12 @@ def load_manifest(path: Path, *, with_channel_contracts: bool = False) -> dict:
     release_binaries = data.get("release_binaries", [])
     python_packages = data.get("python_packages", [])
     python_distributions = data.get("python_distributions", [])
+    publish_plan = data.get("publish_plan", {})
+    if not isinstance(publish_plan, dict):
+        raise SystemExit("[publish_plan] must be a table")
+    retry_stated_crates_io_429 = publish_plan.get("retry_stated_crates_io_429", False)
+    if type(retry_stated_crates_io_429) is not bool:
+        raise SystemExit("publish_plan.retry_stated_crates_io_429 must be a boolean")
     for crate in crates:
         if "verify_registry_visibility" in crate and type(crate["verify_registry_visibility"]) is not bool:
             raise SystemExit("crates.verify_registry_visibility must be a boolean")
@@ -67,6 +73,8 @@ def load_manifest(path: Path, *, with_channel_contracts: bool = False) -> dict:
         "npm_packages": data.get("npm_packages", []),
         "channels": data.get("channels", {}),
     }
+    if retry_stated_crates_io_429:
+        manifest["retry_stated_crates_io_429"] = True
     if "archive_verification" in data:
         from archive_verification import configuration
         manifest["archive_verification"] = configuration(data)
@@ -800,5 +808,7 @@ def cmd_list_publish_plan(args: object) -> int:
             row += f"|{crate['cargo_toml']}"
         if args.include_visibility:
             row += "|" + str(crate.get("verify_registry_visibility", False)).lower()
+        if manifest.get("retry_stated_crates_io_429"):
+            row += "|true"
         print(row)
     return 0
