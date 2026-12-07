@@ -24,6 +24,30 @@ single extension point.
 
 The runner is a no-op when the manifest is missing or declares no `[[checks]]`.
 
+## Optional kit version check
+
+`.github/scripts/kit_version.sh` checks that `release/sc-publish-pin.toml`
+pins the newest `vX.Y.Z` tag of the kit repository named in the pin's
+`repository`. Declare it to use it:
+
+```json
+{"id": "kit-version", "description": "kit pin is the newest kit release",
+ "run": "bash .github/scripts/kit_version.sh"}
+```
+
+- **Preflight** only reads: it lists the tags with `git ls-remote` and fails
+  when the pin is not the newest tag's commit, or when the kit has no
+  `vX.Y.Z` tag yet. It never changes a file.
+- **Release prep** runs the upgrade locally as its first step, before the
+  version bump:
+  `SC_PUBLISH_INPUT=<install JSON> bash .github/scripts/kit_version.sh --upgrade`.
+  It clones the newest tag, runs its `install.py` with `python3` from `PATH`
+  (which needs the pinned renderer), prints `overwrote <path>` for each
+  vendored file it replaced, and rewrites the pin. Commit the result with the
+  version bump and CHANGELOG, so the upgrade rides the release's own CI run.
+  Vendored files are never edited locally; behaviour a repository needs goes
+  through an extension point such as this one.
+
 ## Optional sc-docli for customer-facing CLIs
 
 [sc-docli](https://crates.io/crates/sc-docli) generates committed CLI reference
