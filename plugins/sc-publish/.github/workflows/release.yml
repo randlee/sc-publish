@@ -783,6 +783,14 @@ jobs:
         if: ${{ steps.published_release_probe.outputs.release_state != 'complete' || inputs.replace_release_assets == true }}
         run: python3 .github/scripts/release_artifacts.py verify-python-release-assets --manifest "$RELEASE_ARTIFACT_MANIFEST" --asset-dir "$RELEASE_ASSET_DIR"
 
+      - name: Compare collected assets with the publish plan
+        # Does nothing unless the manifest enables this consumer check.
+        if: ${{ steps.published_release_probe.outputs.release_state != 'complete' || inputs.replace_release_assets == true }}
+        run: >-
+          python3 .github/scripts/check_publish_plan.py
+          --manifest "$RELEASE_ARTIFACT_MANIFEST"
+          --asset-dir "$RELEASE_ASSET_DIR"
+
       - uses: actions/setup-go@v6
         if: ${{ needs.go-verified.outputs.enabled == 'true' && steps.published_release_probe.outputs.release_state != 'complete' }}
         with:

@@ -177,6 +177,11 @@ def load_install_values(path: Path) -> dict[str, object]:
         raise argparse.ArgumentTypeError(
             "publish_plan.retry_stated_crates_io_429 must be a boolean"
         )
+    verify_collected_assets = publish_plan.get("verify_collected_assets", False)
+    if type(verify_collected_assets) is not bool:
+        raise argparse.ArgumentTypeError(
+            "publish_plan.verify_collected_assets must be a boolean"
+        )
 
     if "publication_continuity" in values:
         from publication_continuity import configuration as continuity_configuration
@@ -721,6 +726,7 @@ def template_values(values: dict[str, object]) -> dict[str, object]:
         for check in _require_array(values.get("preflight_checks", []), "preflight_checks")
     ]
     retry_stated_429 = publish_plan.get("retry_stated_crates_io_429", False)
+    verify_collected_assets = publish_plan.get("verify_collected_assets", False)
 
     return {
         "schema_version": _toml_literal(values["schema_version"]),
@@ -753,8 +759,11 @@ def template_values(values: dict[str, object]) -> dict[str, object]:
         "go_modules": _toml_literal(values.get("go_modules", [])),
         "has_continuity": "publication_continuity" in values,
         "publication_continuity": _toml_literal(values.get("publication_continuity", {})),
+        "has_publish_plan": retry_stated_429 or verify_collected_assets,
         "has_retry_stated_crates_io_429": retry_stated_429,
         "retry_stated_crates_io_429": str(retry_stated_429).lower(),
+        "has_verify_collected_assets": verify_collected_assets,
+        "verify_collected_assets": str(verify_collected_assets).lower(),
         "has_docli": has_docli,
         "docli": template_docli,
         "preflight_checks": preflight_checks,

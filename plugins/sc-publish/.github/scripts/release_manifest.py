@@ -59,6 +59,9 @@ def load_manifest(path: Path, *, with_channel_contracts: bool = False) -> dict:
     retry_stated_crates_io_429 = publish_plan.get("retry_stated_crates_io_429", False)
     if type(retry_stated_crates_io_429) is not bool:
         raise SystemExit("publish_plan.retry_stated_crates_io_429 must be a boolean")
+    verify_collected_assets = publish_plan.get("verify_collected_assets", False)
+    if type(verify_collected_assets) is not bool:
+        raise SystemExit("publish_plan.verify_collected_assets must be a boolean")
     for crate in crates:
         if "verify_registry_visibility" in crate and type(crate["verify_registry_visibility"]) is not bool:
             raise SystemExit("crates.verify_registry_visibility must be a boolean")
@@ -73,8 +76,14 @@ def load_manifest(path: Path, *, with_channel_contracts: bool = False) -> dict:
         "npm_packages": data.get("npm_packages", []),
         "channels": data.get("channels", {}),
     }
+    enabled_publish_plan = {}
     if retry_stated_crates_io_429:
         manifest["retry_stated_crates_io_429"] = True
+        enabled_publish_plan["retry_stated_crates_io_429"] = True
+    if verify_collected_assets:
+        enabled_publish_plan["verify_collected_assets"] = True
+    if enabled_publish_plan:
+        manifest["publish_plan"] = enabled_publish_plan
     if "archive_verification" in data:
         from archive_verification import configuration
         manifest["archive_verification"] = configuration(data)

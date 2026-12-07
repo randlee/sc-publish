@@ -237,6 +237,11 @@ and a stated retry time. Consumers may opt in to retrying only those
 default is off; other errors and 429 responses without a stated wait are
 returned immediately.
 
+Consumers may also opt in to checking the collected release assets against the
+manifest's declared wheels and release archives by setting
+`[publish_plan] verify_collected_assets = true`. The check runs after asset
+collection; with the default off, it has no effect.
+
 ### Optional immutable sc-lint source installation
 
 The shared Release Preflight verifies publish concerns only: version

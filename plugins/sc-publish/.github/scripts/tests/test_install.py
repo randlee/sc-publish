@@ -180,6 +180,23 @@ class InstallValuesTests(unittest.TestCase):
                     True if declared else None,
                 )
 
+    def test_collected_asset_check_opt_in_round_trips(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            values = self.valid_values()
+            values["publish_plan"] = {
+                "retry_stated_crates_io_429": True,
+                "verify_collected_assets": True,
+            }
+            source = root / "install.json"
+            source.write_text(json.dumps(values))
+            loaded = INSTALL.load_install_values(source)
+            rendered = root / "artifacts.toml"
+            INSTALL.render_template(Path("release/publish-artifacts.toml.j2"), loaded, rendered)
+            self.assertEqual(
+                tomllib.loads(rendered.read_text())["publish_plan"], values["publish_plan"]
+            )
+
     def test_homebrew_test_binary_defaults_to_first_binary_when_omitted(self) -> None:
         try:
             import sc_compose  # noqa: F401
