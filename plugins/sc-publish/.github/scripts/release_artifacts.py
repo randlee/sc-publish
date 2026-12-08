@@ -16,6 +16,7 @@ from release_manifest import (
     _assert_python_package_version,
     _assert_workspace_inherited_version,
     _channel_config,
+    _channel_credential_rehearsal,
     _channel_contract,
     _channel_names,
     _channel_preflight_result,
@@ -65,29 +66,6 @@ def _channel_dispatch_config(manifest: dict, channel_name: str) -> tuple[str, di
         raise SystemExit(f"[channels.{channel_name}].dispatch_inputs must not override tag")
     return workflow, dispatch_inputs
 
-def _channel_credential_rehearsal(
-    manifest: dict, channel_name: str
-) -> tuple[str, dict[str, str]] | None:
-    """Return a safe channel rehearsal for credentials not safely probed in preflight."""
-    channel = _channel_config(manifest, channel_name)
-    rehearsal_inputs = channel.get("credential_rehearsal_inputs")
-    if rehearsal_inputs is None:
-        return None
-    if not isinstance(rehearsal_inputs, dict) or not all(
-        isinstance(key, str) and isinstance(value, str)
-        for key, value in rehearsal_inputs.items()
-    ):
-        raise SystemExit(
-            f"[channels.{channel_name}].credential_rehearsal_inputs "
-            "must be a string-to-string table"
-        )
-    if "tag" in rehearsal_inputs:
-        raise SystemExit(
-            f"[channels.{channel_name}].credential_rehearsal_inputs must not override tag"
-        )
-    workflow, _ = _channel_dispatch_config(manifest, channel_name)
-    return workflow, rehearsal_inputs
-
 def _post_release_channel_preflight(manifest: dict, channel_name: str) -> dict[str, object]:
     """Return the non-secret readiness contract a channel worker must consume."""
     contract = _channel_contract(manifest, channel_name)
@@ -97,6 +75,7 @@ def _post_release_channel_preflight(manifest: dict, channel_name: str) -> dict[s
     rehearsal = _channel_credential_rehearsal(manifest, channel_name)
     rehearsal_plan = None
     if rehearsal is not None:
+        _channel_dispatch_config(manifest, channel_name)
         workflow, inputs = rehearsal
         rehearsal_plan = {"workflow": workflow, "inputs": inputs}
 
@@ -533,9 +512,11 @@ def cmd_channel_dispatch_plan(args: argparse.Namespace) -> int:
         rehearsal = preflight["credential_rehearsal"]
         rehearsal_plan = None
         if rehearsal is not None:
+            channel = _channel_config(manifest, channel_name)
+            tag_input = channel.get("credential_rehearsal_tag_input", "tag")
             rehearsal_plan = {
                 "workflow": rehearsal["workflow"],
-                "inputs": {"tag": args.tag, **rehearsal["inputs"]},
+                "inputs": {tag_input: args.tag, **rehearsal["inputs"]},
             }
         channels.append(
             {
