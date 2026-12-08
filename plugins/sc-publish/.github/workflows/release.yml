@@ -15,6 +15,11 @@ on:
         options:
           - testpypi
           - production
+      rehearsal_dispatch_ref:
+        description: "For TestPyPI, rehearse the dispatched ref before merging to main"
+        required: false
+        type: boolean
+        default: false
       replace_release_assets:
         description: "Legacy compatibility input; true is rejected by the immutable-release prerequisite"
         required: false
@@ -126,7 +131,21 @@ jobs:
         id: release_gate
         env:
           ALREADY_PUBLISHED_CHANNELS: ${{ inputs.already_published_channels }}
-        run: .github/scripts/release_gate.sh final origin/main "release-candidate-${{ steps.meta.outputs.release_tag }}" '${{ steps.meta.outputs.release_version }}' "${RELEASE_ARTIFACT_MANIFEST}" '${{ steps.build_plan.outputs.workspace_toml }}' "${ALREADY_PUBLISHED_CHANNELS}"
+          REHEARSAL_DISPATCH_REF: ${{ inputs.rehearsal_dispatch_ref }}
+          RELEASE_TARGET: ${{ steps.meta.outputs.release_target }}
+        run: |
+          set -euo pipefail
+          mode=final
+          ref=origin/main
+          if [[ "$REHEARSAL_DISPATCH_REF" == true ]]; then
+            if [[ "$RELEASE_TARGET" != testpypi ]]; then
+              echo "rehearsal_dispatch_ref requires target=testpypi" >&2
+              exit 1
+            fi
+            mode=readiness
+            ref=HEAD
+          fi
+          .github/scripts/release_gate.sh "$mode" "$ref" "release-candidate-${{ steps.meta.outputs.release_tag }}" '${{ steps.meta.outputs.release_version }}' "${RELEASE_ARTIFACT_MANIFEST}" '${{ steps.build_plan.outputs.workspace_toml }}' "${ALREADY_PUBLISHED_CHANNELS}"
 
       - name: Verify npm source at resolved release commit
         env:
