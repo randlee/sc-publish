@@ -148,6 +148,9 @@ def test_explicit_rustup_selection_ignores_repository_component_requests(tmp_pat
     import subprocess
     if shutil.which("rustup") is None:
         pytest.skip("rustup required for the real toolchain precedence regression")
+    rustc = shutil.which("rustc")
+    if rustc is None or not os.path.samefile(rustc, shutil.which("rustup")):
+        pytest.skip("rustc on PATH must be rustup's proxy for the toolchain precedence regression")
     env = {k: v for k, v in os.environ.items() if k != "RUSTUP_TOOLCHAIN"}
     installed = subprocess.run(["rustup", "toolchain", "list"], cwd=tmp_path, env=env, text=True, capture_output=True, timeout=30)
     assert installed.returncode == 0, installed.stderr
