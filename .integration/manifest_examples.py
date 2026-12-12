@@ -81,7 +81,14 @@ def complete_values() -> dict[str, object]:
                 "manifest": "python/pyproject.toml",
                 "module": "example",
                 "publish": "pypi",
-            }
+            },
+            {
+                "artifact": "example-plugin-wheel",
+                "package": "example-plugin",
+                "manifest": "plugin/pyproject.toml",
+                "module": "example_plugin",
+                "publish": "pypi",
+            },
         ],
         "python_distributions": [
             {
@@ -150,6 +157,19 @@ def complete_values() -> dict[str, object]:
             },
         },
     }
+
+
+def write_declared_files(root: Path, values: dict[str, object]) -> None:
+    """Write the metadata files the manifest declares, as a real consumer repository holds them."""
+    for package in values["python_packages"]:
+        path = root / package["manifest"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'[project]\nname = "{package["package"]}"\nversion = "1.0.0"\n', encoding="utf-8")
+    for distribution in values["python_distributions"]:
+        if distribution.get("cargo_manifest"):
+            path = root / distribution["cargo_manifest"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f'[package]\nname = "{distribution["name"]}"\nversion = "1.0.0"\n', encoding="utf-8")
 
 
 def render(values: dict[str, object]) -> dict[str, object]:

@@ -10,7 +10,7 @@ import tarfile
 import tomllib
 import zipfile
 from email import message_from_bytes
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from release_manifest import (
     _assert_python_package_version,
@@ -573,7 +573,8 @@ def cmd_preflight_secret_plan(args: argparse.Namespace) -> int:
     # Preflight verifies workflow GitHub environments before release dispatch.
     github_environments: list[str] = []
     contracts = manifest["channel_contracts"]
-    for contract_name in ("crates_io", "github_release", *channel_names):
+    root_contracts = ("crates_io", "github_release") if manifest["crates"] else ("github_release",)
+    for contract_name in (*root_contracts, *channel_names):
         for environment in contracts.get(contract_name, {}).get("environments", []):
             if environment not in github_environments:
                 github_environments.append(environment)
@@ -612,7 +613,13 @@ def _python_distribution_name_from_wheel(path: Path, expected: set[str]) -> str:
 
 def _python_distribution_name_from_sdist(path: Path, expected: set[str]) -> str | None:
     with tarfile.open(path, "r:gz") as archive:
-        metadata = [member for member in archive.getmembers() if member.name.endswith("/PKG-INFO")]
+        # Only <root>/PKG-INFO describes the distribution; setuptools also writes
+        # <root>/<name>.egg-info/PKG-INFO.
+        metadata = [
+            member
+            for member in archive.getmembers()
+            if len(PurePosixPath(member.name).parts) == 2 and member.name.endswith("/PKG-INFO")
+        ]
         if not metadata:
             return None
         if len(metadata) != 1:

@@ -1144,6 +1144,15 @@ def test_hygiene_single_sources_pins_paths_and_publish_time_validations(tmp_path
     ]
 
 
+
+def test_preflight_environments_omit_crates_io_without_crates(tmp_path: Path) -> None:
+    _, manifest = write_repo_fixture(
+        tmp_path, manifest_wheels=["ubuntu-latest"], include_crates=False
+    )
+    plan_result = run_fixture_command(tmp_path, "preflight-secret-plan", manifest=manifest)
+    assert plan_result.returncode == 0, plan_result.stderr
+    assert json.loads(plan_result.stdout)["github_environments"] == ["pypi", "testpypi"]
+
 def test_validate_manifest_requires_publish_time_channel_fields(tmp_path: Path) -> None:
     pypi_dir = tmp_path / "pypi"
     pypi_dir.mkdir()
@@ -1754,6 +1763,41 @@ def test_verify_python_release_assets_accepts_manifest_declared_wheels_and_sdist
 
     assert result.returncode == 0, result.stderr
     assert "'sc-compose': {'wheel': 2, 'sdist': 1}" in result.stdout
+
+
+def test_verify_python_release_assets_accepts_setuptools_sdist_with_egg_info(tmp_path: Path) -> None:
+    """A setuptools sdist holds <root>/PKG-INFO and <root>/<name>.egg-info/PKG-INFO; only the first counts."""
+    _, manifest = write_repo_fixture(tmp_path, manifest_wheels=["ubuntu-latest"])
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    with zipfile.ZipFile(assets / "fixture-linux.whl", "w") as wheel:
+        wheel.writestr("fixture-1.1.0.dist-info/METADATA", "Name: sc-compose\nVersion: 1.1.0\n")
+    metadata = b"Name: sc-compose\nVersion: 1.1.0\n"
+    with tarfile.open(assets / "fixture-1.1.0.tar.gz", "w:gz") as sdist:
+        for member in ("fixture-1.1.0/PKG-INFO", "fixture-1.1.0/sc_compose.egg-info/PKG-INFO"):
+            info = tarfile.TarInfo(member)
+            info.size = len(metadata)
+            sdist.addfile(info, io.BytesIO(metadata))
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(scripts_root() / "release_artifacts.py"),
+            "verify-python-release-assets",
+            "--manifest",
+            str(manifest),
+            "--asset-dir",
+            str(assets),
+        ],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=TEST_COMMAND_TIMEOUT_SECONDS,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "'sc-compose': {'wheel': 1, 'sdist': 1}" in result.stdout
 
 
 def assert_manifest_crates_and_channels(manifest: dict) -> None:
