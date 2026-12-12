@@ -1144,6 +1144,15 @@ def test_hygiene_single_sources_pins_paths_and_publish_time_validations(tmp_path
     ]
 
 
+
+def test_preflight_environments_omit_crates_io_without_crates(tmp_path: Path) -> None:
+    _, manifest = write_repo_fixture(
+        tmp_path, manifest_wheels=["ubuntu-latest"], include_crates=False
+    )
+    plan_result = run_fixture_command(tmp_path, "preflight-secret-plan", manifest=manifest)
+    assert plan_result.returncode == 0, plan_result.stderr
+    assert json.loads(plan_result.stdout)["github_environments"] == ["pypi", "testpypi"]
+
 def test_validate_manifest_requires_publish_time_channel_fields(tmp_path: Path) -> None:
     pypi_dir = tmp_path / "pypi"
     pypi_dir.mkdir()
