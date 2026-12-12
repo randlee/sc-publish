@@ -573,7 +573,8 @@ def cmd_preflight_secret_plan(args: argparse.Namespace) -> int:
     # Preflight verifies workflow GitHub environments before release dispatch.
     github_environments: list[str] = []
     contracts = manifest["channel_contracts"]
-    for contract_name in ("crates_io", "github_release", *channel_names):
+    root_contracts = ("crates_io", "github_release") if manifest["crates"] else ("github_release",)
+    for contract_name in (*root_contracts, *channel_names):
         for environment in contracts.get(contract_name, {}).get("environments", []):
             if environment not in github_environments:
                 github_environments.append(environment)
