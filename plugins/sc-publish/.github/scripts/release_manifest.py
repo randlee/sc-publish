@@ -673,7 +673,7 @@ def check_version_publication(
         if not crate.get("publish", True):
             continue
         check = _public_registry_checks(
-            manifest["channel_contracts"], "crates_io", crate["package"], version
+            manifest["channel_contracts"], "crates_io", crate["package"], crate.get("version", version)
         )[0]
         if registry_version_state(check["version_lookup_url"]) == "published":
             (preserved if check["channel"] in preserved_channels else unexpected).append(
@@ -800,6 +800,8 @@ def cmd_list_publish_plan(args: object) -> int:
             row += f"|{crate['cargo_toml']}"
         if args.include_visibility:
             row += "|" + str(crate.get("verify_registry_visibility", False)).lower()
+        if args.include_version:
+            row += "|" + crate.get("version", "")
         print(row)
     return 0
 

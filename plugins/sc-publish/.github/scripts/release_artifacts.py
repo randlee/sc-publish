@@ -79,44 +79,28 @@ def _post_release_channel_preflight(manifest: dict, channel_name: str) -> dict[s
         workflow, inputs = rehearsal
         rehearsal_plan = {"workflow": workflow, "inputs": inputs}
 
+    return {**_preflight_contract_fields(contract), "credential_rehearsal": rehearsal_plan}
+
+
+def _preflight_contract_fields(contract: dict) -> dict:
     return {
         "agent": contract["agent"],
         "repository_secrets": contract.get("repository_secrets", []),
         "environment_secrets": contract.get("environment_secrets", []),
         "liveness_checks": contract.get("liveness_checks", []),
         "public_registry_checks": contract.get("public_registry_checks", False),
-        "credential_rehearsal": rehearsal_plan,
     }
 
 def _root_channel_preflight(manifest: dict) -> list[dict[str, object]]:
     """Return non-secret requirements for root-workflow publish channels."""
-    channels: list[dict[str, object]] = []
-    if manifest["crates"]:
-        contract = _channel_contract(manifest, "crates_io")
-        channels.append(
-            {
-                "name": "crates_io",
-                "agent": contract["agent"],
-                "repository_secrets": contract.get("repository_secrets", []),
-                "environment_secrets": contract.get("environment_secrets", []),
-                "liveness_checks": contract.get("liveness_checks", []),
-                "public_registry_checks": contract.get("public_registry_checks", False),
-                "credential_rehearsal": None,
-            }
-        )
-    contract = _channel_contract(manifest, "github_release")
-    channels.append(
-        {
-            "name": "github_release",
-            "agent": contract["agent"],
-            "repository_secrets": contract.get("repository_secrets", []),
-            "environment_secrets": contract.get("environment_secrets", []),
-            "liveness_checks": contract.get("liveness_checks", []),
-            "github_actions_permissions": contract.get("github_actions_permissions", []),
-            "public_registry_checks": contract.get("public_registry_checks", False),
-            "credential_rehearsal": None,
-        }
-    )
+    names = (["crates_io"] if manifest["crates"] else []) + ["github_release"]
+    channels = []
+    for name in names:
+        contract = _channel_contract(manifest, name)
+        channel = {"name": name, **_preflight_contract_fields(contract), "credential_rehearsal": None}
+        if name == "github_release":
+            channel["github_actions_permissions"] = contract.get("github_actions_permissions", [])
+        channels.append(channel)
     return channels
 def cmd_channel_preflight_results(args: argparse.Namespace) -> int:
     """Emit one non-secret result for every root and post-release channel."""
@@ -169,7 +153,7 @@ def cmd_public_registry_check_plan(args: argparse.Namespace) -> int:
     for crate in (entry for entry in manifest["crates"] if entry.get("publish", True)):
         checks.extend(
             _public_registry_checks(
-                manifest["channel_contracts"], "crates_io", crate["package"], args.version
+                manifest["channel_contracts"], "crates_io", crate["package"], crate.get("version", args.version)
             )
         )
 
@@ -869,6 +853,7 @@ def main() -> int:
     p = sub.add_parser("list-publish-plan")
     p.add_argument("--include-manifest", action="store_true")
     p.add_argument("--include-visibility", action="store_true", help="Append the consumer-declared registry visibility check flag")
+    p.add_argument("--include-version", action="store_true", help="Append the optional crate version")
     p.add_argument("--manifest", required=True)
     p.set_defaults(func=cmd_list_publish_plan)
 
