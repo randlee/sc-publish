@@ -141,12 +141,12 @@ Each block merges into the minimum JSON. `project` and `channels` blocks add key
 
 One channel covers both. The `testpypi` release target uploads to TestPyPI as a rehearsal. Production PyPI publishes from `pypi-publish.yml` after the immutable Release exists.
 
-**JSON:** each distribution needs a `python_packages` entry with the same `package` name. Use `cargo_manifest` for maturin, or `"build_system": "setuptools"` instead. `wheels` lists GitHub runner labels. A wheels-only project sets `"release_binaries": []`.
+**JSON:** each distribution needs a `python_packages` entry with the same `package` name. Declaring `channels.pypi` is what publishes to PyPI; the optional `publish` string on a package is a label the kit does not read. Use `cargo_manifest` for maturin, or `"build_system": "setuptools"` instead. `wheels` lists GitHub runner labels. A wheels-only project sets `"release_binaries": []`.
 
 ```json
 {
   "python_packages": [
-    {"artifact": "example-py-wheel", "package": "example-py", "manifest": "crates/example-py/pyproject.toml", "module": "example_py", "publish": "pypi"}
+    {"artifact": "example-py-wheel", "package": "example-py", "manifest": "crates/example-py/pyproject.toml", "module": "example_py"}
   ],
   "python_distributions": [
     {"name": "example-py", "source": "crates/example-py", "cargo_manifest": "crates/example-py/Cargo.toml", "module_path": "crates/example-py", "sdist": true, "wheels": ["ubuntu-latest", "macos-latest", "windows-latest"]}

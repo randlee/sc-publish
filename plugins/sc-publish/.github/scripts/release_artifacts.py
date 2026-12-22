@@ -334,7 +334,7 @@ def cmd_validate_manifest(args: argparse.Namespace) -> int:
     python_packages_by_name: dict[str, dict] = {}
     python_distributions_by_name = {entry["name"]: entry for entry in manifest["python_distributions"]}
     for index, package in enumerate(manifest["python_packages"], start=1):
-        _require_keys(package, ("artifact", "package", "manifest", "module", "publish"), f"[[python_packages]] #{index}")
+        _require_keys(package, ("artifact", "package", "manifest", "module"), f"[[python_packages]] #{index}")
         artifact = package["artifact"]
         if artifact in seen or artifact in python_artifacts:
             raise SystemExit(f"duplicate artifact: {artifact}")

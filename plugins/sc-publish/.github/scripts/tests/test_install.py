@@ -184,6 +184,26 @@ class InstallValuesTests(unittest.TestCase):
                 with self.assertRaises(argparse.ArgumentTypeError):
                     INSTALL.load_install_values(source)
 
+    def test_python_package_publish_label_is_optional(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "install.json"
+            rendered = root / "artifacts.toml"
+            for declared in ("pypi", None):
+                values = self.valid_values()
+                if declared is None:
+                    del values["python_packages"][0]["publish"]
+                source.write_text(json.dumps(values))
+                loaded = INSTALL.load_install_values(source)
+                INSTALL.render_template(Path("release/publish-artifacts.toml.j2"), loaded, rendered)
+                self.assertEqual(tomllib.loads(rendered.read_text())["python_packages"], values["python_packages"])
+            for invalid in (False, "", None):
+                values = self.valid_values()
+                values["python_packages"][0]["publish"] = invalid
+                source.write_text(json.dumps(values))
+                with self.assertRaisesRegex(argparse.ArgumentTypeError, r"python_packages\[1\]\.publish"):
+                    INSTALL.load_install_values(source)
+
     def test_homebrew_test_binary_defaults_to_first_binary_when_omitted(self) -> None:
         try:
             import sc_compose  # noqa: F401
