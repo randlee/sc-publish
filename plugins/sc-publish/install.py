@@ -277,11 +277,14 @@ def load_install_values(path: Path) -> dict[str, object]:
         if set(selectors) != {"darwin", "linux", "windows"}:
             raise argparse.ArgumentTypeError("prerelease.selector_dir must declare darwin, linux, and windows")
 
-    _require_entries(
+    python_packages = _require_entries(
         values.get("python_packages"),
         "python_packages",
-        ("artifact", "package", "manifest", "module", "publish"),
+        ("artifact", "package", "manifest", "module"),
     )
+    for position, package in enumerate(python_packages, start=1):
+        if "publish" in package:
+            _require_string(package["publish"], f"python_packages[{position}].publish")
     distributions = _require_entries(
         values.get("python_distributions"),
         "python_distributions",

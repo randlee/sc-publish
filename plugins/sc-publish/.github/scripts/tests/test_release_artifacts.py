@@ -757,6 +757,20 @@ def test_validate_manifest_accepts_matching_python_release_shape(tmp_path: Path)
     assert "manifest validation passed" in result.stdout
 
 
+def test_validate_manifest_accepts_python_package_without_publish_label(tmp_path: Path) -> None:
+    workspace, manifest = write_repo_fixture(tmp_path, manifest_wheels=["ubuntu-latest"])
+    declared = manifest.read_text(encoding="utf-8")
+    assert declared.count('publish = "pypi"\n') == 1
+    manifest.write_text(declared.replace('publish = "pypi"\n', ""), encoding="utf-8")
+
+    result = run_fixture_command(
+        tmp_path, "validate-manifest", "--workspace-toml", str(workspace), manifest=manifest
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "manifest validation passed" in result.stdout
+
+
 def run_fixture_command(
     tmp_path: Path, *args: str, manifest: Path
 ) -> subprocess.CompletedProcess[str]:
