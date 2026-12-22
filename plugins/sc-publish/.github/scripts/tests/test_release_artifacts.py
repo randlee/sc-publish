@@ -17,6 +17,7 @@ from threading import Thread
 from unittest.mock import patch
 
 import pytest
+from sc_compose_render import render_text
 from test_fail_closed_probes import extract_run_block
 
 
@@ -2873,15 +2874,7 @@ def test_channel_recovery_workflows_require_a_published_release() -> None:
 def render_release_template(
     tmp_path: Path, template: str, variables: dict[str, object]
 ) -> str:
-    import sc_compose
-
-    request = sc_compose.ComposeRequest(
-        root=repo_root(),
-        mode=sc_compose.ComposeMode.file(template),
-        vars_input=variables,
-        policy=sc_compose.ComposePolicy(strict_undeclared_variables=False),
-    )
-    return sc_compose.compose_file(request).rendered_text
+    return render_text(repo_root(), template, variables, strict=False)
 
 
 def assert_homebrew_formula_install_executes(formula: str) -> None:

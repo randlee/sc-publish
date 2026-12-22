@@ -6,6 +6,8 @@ import json
 import unittest
 from pathlib import Path
 
+from sc_compose_render import RenderFailed, render_text
+
 
 PACKAGE_ROOT = next(path for path in Path(__file__).resolve().parents if (path / "install.py").is_file())
 AGENTS = PACKAGE_ROOT / ".claude" / "agents"
@@ -98,7 +100,7 @@ class PublishingAssetTests(unittest.TestCase):
 
     def test_scoop_template_declares_the_variables_its_caller_passes(self) -> None:
         try:
-            import sc_compose
+            import sc_compose  # noqa: F401
         except ModuleNotFoundError:
             self.skipTest("sc-compose bindings are not provisioned in this environment")
         # The keys scoop-publish.yml always writes to scoop-vars.json.
@@ -114,13 +116,7 @@ class PublishingAssetTests(unittest.TestCase):
         }
 
         def render(variables: dict[str, object]) -> str:
-            request = sc_compose.ComposeRequest(
-                root=PACKAGE_ROOT,
-                mode=sc_compose.ComposeMode.file("release/scoop/manifest.json.j2"),
-                vars_input=variables,
-                policy=sc_compose.ComposePolicy(strict_undeclared_variables=True),
-            )
-            return sc_compose.compose_file(request).rendered_text
+            return render_text(PACKAGE_ROOT, "release/scoop/manifest.json.j2", variables)
 
         for binary in ("bin/x.exe", ["bin/a.exe", "bin/b.exe"]):
             rendered = json.loads(render({**caller, "binary": binary}))
@@ -128,7 +124,7 @@ class PublishingAssetTests(unittest.TestCase):
             self.assertEqual(rendered["architecture"]["64bit"]["bin"], binary)
         for missing in caller:
             partial = {key: value for key, value in caller.items() if key != missing}
-            with self.assertRaises(Exception, msg=missing):
+            with self.assertRaisesRegex(RenderFailed, f"missing required variable: {missing}"):
                 render(partial)
 
 
