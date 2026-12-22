@@ -4192,3 +4192,23 @@ cargo() { echo "cargo:$*"; }
     assert result.stdout.count("lookup:second:1.4.2") == 2
     assert "cargo:publish --manifest-path second.toml --locked" in result.stdout
     assert "--include-version" in text
+
+
+def test_single_crate_manifest_validates_and_checks_version(tmp_path: Path) -> None:
+    workspace, manifest = write_repo_fixture(tmp_path, manifest_wheels=[], include_python=False)
+    workspace.write_text('[package]\nname = "sc-composer"\nversion = "1.1.0"\n', encoding="utf-8")
+    content = manifest.read_text(encoding="utf-8")
+    content = content.replace('cargo_toml = "crates/sc-composer/Cargo.toml"', 'cargo_toml = "Cargo.toml"')
+    start = content.index('[[crates]]', content.index('[[crates]]') + 1)
+    end_match = re.search(r'(?m)^\[', content[start + 2:])
+    end = start + 2 + end_match.start() if end_match else len(content)
+    content = content[:start] + content[end:]
+    manifest.write_text(content, encoding="utf-8")
+    for command in ("validate-manifest", "verify-version-lockstep"):
+        result = subprocess.run(
+            [sys.executable, str(scripts_root() / "release_artifacts.py"), command,
+             "--manifest", str(manifest), "--workspace-toml", str(workspace)],
+            cwd=tmp_path, text=True, capture_output=True, check=False,
+            timeout=TEST_COMMAND_TIMEOUT_SECONDS,
+        )
+        assert result.returncode == 0, result.stderr

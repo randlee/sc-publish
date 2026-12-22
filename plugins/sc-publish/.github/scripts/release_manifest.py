@@ -258,12 +258,15 @@ def workspace_version(workspace_toml: Path) -> str:
     cargo_version = data.get("workspace", {}).get("package", {}).get("version")
     if isinstance(cargo_version, str) and cargo_version:
         return cargo_version
+    package_version = data.get("package", {}).get("version")
+    if isinstance(package_version, str) and package_version:
+        return package_version
     project_version = data.get("project", {}).get("version")
     if isinstance(project_version, str) and project_version:
         return project_version
     raise SystemExit(
         f"{workspace_toml}: version source must declare [workspace.package].version "
-        "(Cargo workspace) or [project].version (pyproject)"
+        "(Cargo workspace), [package].version (single-crate Cargo.toml), or [project].version (pyproject)"
     )
 
 
@@ -275,6 +278,8 @@ def _assert_workspace_inherited_version(workspace_toml: Path, relative_path: str
     path = _resolve_workspace_path(workspace_toml, relative_path)
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     value = data.get("package", {}).get("version")
+    if path.resolve() == workspace_toml.resolve() and value == workspace_version(workspace_toml):
+        return
     if "workspace" in data and path.resolve() != workspace_toml.resolve():
         actual = data["workspace"].get("package", {}).get("version") if isinstance(value, dict) else value
         if actual != workspace_version(workspace_toml):
