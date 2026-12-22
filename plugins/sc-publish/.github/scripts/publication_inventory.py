@@ -183,3 +183,4 @@ class Inventory:
                     raise ContinuityError("invalid previous Winget publication listing")
                 result.add(f"winget:{identifier}")
         return result
+

@@ -4212,3 +4212,25 @@ def test_single_crate_manifest_validates_and_checks_version(tmp_path: Path) -> N
             timeout=TEST_COMMAND_TIMEOUT_SECONDS,
         )
         assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("package_version, expected_exit", [("1.1.0", 0), ("1.2.0", 1)])
+def test_root_package_literal_version_must_match_workspace(
+    tmp_path: Path, package_version: str, expected_exit: int
+) -> None:
+    workspace = tmp_path / "Cargo.toml"
+    workspace.write_text(
+        '[workspace]\n[workspace.package]\nversion = "1.1.0"\n'
+        f'[package]\nname = "root"\nversion = "{package_version}"\n',
+        encoding="utf-8",
+    )
+    manifest = tmp_path / "publish-artifacts.toml"
+    manifest.write_text(
+        '[[crates]]\nartifact = "root"\npackage = "root"\n'
+        'cargo_toml = "Cargo.toml"\npublish_order = 1\nwait_after_publish_seconds = 0\n',
+        encoding="utf-8",
+    )
+    result = run_verify_version_lockstep(workspace, manifest)
+    assert result.returncode == expected_exit, result.stderr
+    if expected_exit:
+        assert "[package].version must inherit workspace.package.version" in result.stderr

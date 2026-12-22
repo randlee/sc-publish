@@ -251,7 +251,8 @@ def workspace_version(workspace_toml: Path) -> str:
 
     [project].workspace_toml names the single version source for a consumer:
     a Cargo workspace manifest ([workspace.package].version) for Rust
-    consumers, or a PEP 621 pyproject.toml ([project].version) for
+    consumers, a root Cargo package ([package].version) for a single-crate
+    consumer, or a PEP 621 pyproject.toml ([project].version) for
     pure-Python consumers with no Cargo workspace.
     """
     data = tomllib.loads(workspace_toml.read_text(encoding="utf-8"))
