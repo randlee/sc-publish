@@ -11,8 +11,6 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-import sc_compose
-
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = REPOSITORY_ROOT / "plugins" / "sc-publish"
@@ -178,13 +176,10 @@ def render(values: dict[str, object]) -> dict[str, object]:
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    request = sc_compose.ComposeRequest(
-        root=PACKAGE_ROOT,
-        mode=sc_compose.ComposeMode.file(str(ARTIFACT_TEMPLATE.relative_to(PACKAGE_ROOT))),
-        vars_input=module.template_values(values),
-        policy=sc_compose.ComposePolicy(strict_undeclared_variables=True),
-    )
-    return tomllib.loads(sc_compose.compose_file(request).rendered_text)
+    with tempfile.TemporaryDirectory() as directory:
+        output = Path(directory) / "rendered.toml"
+        module.render_template(ARTIFACT_TEMPLATE, values, output)
+        return tomllib.loads(output.read_text(encoding="utf-8"))
 
 
 def verify_complete_contract() -> None:

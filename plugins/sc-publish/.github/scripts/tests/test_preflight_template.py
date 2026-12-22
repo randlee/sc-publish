@@ -4,12 +4,14 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import sc_compose
+from sc_compose_render import RenderFailed, render_text
 
 
 PACKAGE_ROOT = next(
     path for path in Path(__file__).resolve().parents if (path / "install.py").is_file()
 )
+
+TEMPLATE = ".claude/skills/publishing/preflight.xml.j2"
 
 
 class PreflightTemplateTests(unittest.TestCase):
@@ -31,27 +33,11 @@ class PreflightTemplateTests(unittest.TestCase):
                 variables = dict(context)
                 if value is not None:
                     variables["already_published_channels"] = value
-                request = sc_compose.ComposeRequest(
-                    root=PACKAGE_ROOT,
-                    mode=sc_compose.ComposeMode.file(
-                        ".claude/skills/publishing/preflight.xml.j2"
-                    ),
-                    vars_input=variables,
-                    policy=sc_compose.ComposePolicy(strict_undeclared_variables=True),
-                )
-                document = ET.fromstring(sc_compose.compose_file(request).rendered_text)
+                document = ET.fromstring(render_text(PACKAGE_ROOT, TEMPLATE, variables))
                 self.assertEqual(
                     document.findtext("release/already-published-channels") or "",
                     value or "",
                 )
         del context["recipient"]
-        request = sc_compose.ComposeRequest(
-            root=PACKAGE_ROOT,
-            mode=sc_compose.ComposeMode.file(
-                ".claude/skills/publishing/preflight.xml.j2"
-            ),
-            vars_input=context,
-            policy=sc_compose.ComposePolicy(strict_undeclared_variables=True),
-        )
-        with self.assertRaises(sc_compose.ScValidationError):
-            sc_compose.compose_file(request)
+        with self.assertRaisesRegex(RenderFailed, "missing required variable: recipient"):
+            render_text(PACKAGE_ROOT, TEMPLATE, context)
