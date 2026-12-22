@@ -849,7 +849,8 @@ def render_template(template: Path, values: dict[str, object], output: Path) -> 
     ))
     rendered = checked(sc_compose.compose_file(compose_request)).rendered_text
     tomllib.loads(rendered)
-    output.write_text(rendered, encoding="utf-8")
+    # The binding omits the final newline that the sc-compose CLI prints.
+    output.write_text(rendered if rendered.endswith("\n") else rendered + "\n", encoding="utf-8")
 
 
 def main() -> int:

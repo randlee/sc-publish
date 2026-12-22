@@ -203,6 +203,19 @@ class InstallValuesTests(unittest.TestCase):
             manifest = tomllib.loads(rendered.read_text(encoding="utf-8"))
         self.assertEqual(manifest["channels"]["homebrew"]["formulas"][0]["test_binary"], "example")
 
+    def test_rendered_files_end_with_one_newline(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "install.json"
+            source.write_text(json.dumps(self.valid_values()))
+            loaded = INSTALL.load_install_values(source)
+            for template in INSTALL.TEMPLATES:
+                with self.subTest(template=str(template)):
+                    rendered = root / "rendered.toml"
+                    INSTALL.render_template(template, loaded, rendered)
+                    text = rendered.read_text(encoding="utf-8")
+                    self.assertEqual(text, text.rstrip("\n") + "\n")
+
     def test_homebrew_explicit_test_binary_is_kept_unchanged(self) -> None:
         try:
             import sc_compose  # noqa: F401
