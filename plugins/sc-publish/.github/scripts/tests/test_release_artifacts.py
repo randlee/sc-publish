@@ -17,6 +17,7 @@ from threading import Thread
 from unittest.mock import patch
 
 import pytest
+from sc_compose_render import render_text
 from test_fail_closed_probes import extract_run_block
 
 
@@ -756,6 +757,20 @@ def test_validate_manifest_accepts_matching_python_release_shape(tmp_path: Path)
     assert "manifest validation passed" in result.stdout
 
 
+def test_validate_manifest_accepts_python_package_without_publish_label(tmp_path: Path) -> None:
+    workspace, manifest = write_repo_fixture(tmp_path, manifest_wheels=["ubuntu-latest"])
+    declared = manifest.read_text(encoding="utf-8")
+    assert declared.count('publish = "pypi"\n') == 1
+    manifest.write_text(declared.replace('publish = "pypi"\n', ""), encoding="utf-8")
+
+    result = run_fixture_command(
+        tmp_path, "validate-manifest", "--workspace-toml", str(workspace), manifest=manifest
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "manifest validation passed" in result.stdout
+
+
 def run_fixture_command(
     tmp_path: Path, *args: str, manifest: Path
 ) -> subprocess.CompletedProcess[str]:
@@ -1143,6 +1158,15 @@ def test_hygiene_single_sources_pins_paths_and_publish_time_validations(tmp_path
         "testpypi",
     ]
 
+
+
+def test_preflight_environments_omit_crates_io_without_crates(tmp_path: Path) -> None:
+    _, manifest = write_repo_fixture(
+        tmp_path, manifest_wheels=["ubuntu-latest"], include_crates=False
+    )
+    plan_result = run_fixture_command(tmp_path, "preflight-secret-plan", manifest=manifest)
+    assert plan_result.returncode == 0, plan_result.stderr
+    assert json.loads(plan_result.stdout)["github_environments"] == ["pypi", "testpypi"]
 
 def test_validate_manifest_requires_publish_time_channel_fields(tmp_path: Path) -> None:
     pypi_dir = tmp_path / "pypi"
@@ -1754,6 +1778,41 @@ def test_verify_python_release_assets_accepts_manifest_declared_wheels_and_sdist
 
     assert result.returncode == 0, result.stderr
     assert "'sc-compose': {'wheel': 2, 'sdist': 1}" in result.stdout
+
+
+def test_verify_python_release_assets_accepts_setuptools_sdist_with_egg_info(tmp_path: Path) -> None:
+    """A setuptools sdist holds <root>/PKG-INFO and <root>/<name>.egg-info/PKG-INFO; only the first counts."""
+    _, manifest = write_repo_fixture(tmp_path, manifest_wheels=["ubuntu-latest"])
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    with zipfile.ZipFile(assets / "fixture-linux.whl", "w") as wheel:
+        wheel.writestr("fixture-1.1.0.dist-info/METADATA", "Name: sc-compose\nVersion: 1.1.0\n")
+    metadata = b"Name: sc-compose\nVersion: 1.1.0\n"
+    with tarfile.open(assets / "fixture-1.1.0.tar.gz", "w:gz") as sdist:
+        for member in ("fixture-1.1.0/PKG-INFO", "fixture-1.1.0/sc_compose.egg-info/PKG-INFO"):
+            info = tarfile.TarInfo(member)
+            info.size = len(metadata)
+            sdist.addfile(info, io.BytesIO(metadata))
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(scripts_root() / "release_artifacts.py"),
+            "verify-python-release-assets",
+            "--manifest",
+            str(manifest),
+            "--asset-dir",
+            str(assets),
+        ],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=TEST_COMMAND_TIMEOUT_SECONDS,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "'sc-compose': {'wheel': 1, 'sdist': 1}" in result.stdout
 
 
 def assert_manifest_crates_and_channels(manifest: dict) -> None:
@@ -2829,15 +2888,7 @@ def test_channel_recovery_workflows_require_a_published_release() -> None:
 def render_release_template(
     tmp_path: Path, template: str, variables: dict[str, object]
 ) -> str:
-    import sc_compose
-
-    request = sc_compose.ComposeRequest(
-        root=repo_root(),
-        mode=sc_compose.ComposeMode.file(template),
-        vars_input=variables,
-        policy=sc_compose.ComposePolicy(strict_undeclared_variables=False),
-    )
-    return sc_compose.compose_file(request).rendered_text
+    return render_text(repo_root(), template, variables, strict=False)
 
 
 def assert_homebrew_formula_install_executes(formula: str) -> None:
@@ -3676,6 +3727,47 @@ def test_verify_version_lockstep_rejects_python_package_drift(tmp_path: Path) ->
     assert "[project].version mismatch" in result.stderr
 
 
+def explicit_crate_version_fixture(tmp_path: Path, version: str) -> tuple[Path, Path]:
+    workspace, manifest = write_version_lockstep_fixture(tmp_path)
+    crate = tmp_path / "crates/independent-crate/Cargo.toml"
+    crate.parent.mkdir(parents=True)
+    crate.write_text(f'[package]\nname = "independent-crate"\nversion = "{version}"\n', encoding="utf-8")
+    with manifest.open("a", encoding="utf-8") as output:
+        output.write('\n[[crates]]\nartifact = "independent-crate"\npackage = "independent-crate"\n'
+                     'cargo_toml = "crates/independent-crate/Cargo.toml"\nversion = "0.1.0"\n'
+                     'publish_order = 2\nwait_after_publish_seconds = 0\n')
+    return workspace, manifest
+
+
+def test_verify_version_lockstep_accepts_explicit_crate_version(tmp_path: Path) -> None:
+    result = run_verify_version_lockstep(*explicit_crate_version_fixture(tmp_path, "0.1.0"))
+    assert result.returncode == 0, result.stderr
+    assert "version lockstep verification passed" in result.stdout
+
+
+def test_verify_version_lockstep_rejects_explicit_crate_version_mismatch(tmp_path: Path) -> None:
+    result = run_verify_version_lockstep(*explicit_crate_version_fixture(tmp_path, "0.2.0"))
+    assert result.returncode != 0
+    assert "crates/independent-crate/Cargo.toml" in result.stderr
+    assert "must be '0.1.0'" in result.stderr
+
+
+@pytest.mark.parametrize("actual, expected_exit", [("0.1.0", 0), ("0.2.0", 1)])
+def test_verify_version_honors_explicit_crate_version(
+    tmp_path: Path, actual: str, expected_exit: int
+) -> None:
+    workspace, manifest = explicit_crate_version_fixture(tmp_path, actual)
+    result = run_fixture_command(
+        tmp_path, "verify-version", "--workspace-toml", str(workspace),
+        "--version", "1.4.0", manifest=manifest,
+    )
+    assert result.returncode == expected_exit, result.stderr
+    if expected_exit:
+        assert "independent-crate: version mismatch: expected 0.1.0, got 0.2.0" in result.stderr
+    else:
+        assert "version verification passed" in result.stdout
+
+
 def test_build_plan_selects_the_manifest_declared_python_upload_tool(tmp_path: Path) -> None:
     maturin_dir = tmp_path / "maturin"
     maturin_dir.mkdir()
@@ -4048,3 +4140,55 @@ def test_staging_paths_use_the_runner_temporary_directory(tmp_path):
         f"RELEASE_DOWNLOAD_DIR={runner_temp}/release-artifacts",
         f"RELEASE_ASSET_DIR={runner_temp}/release-assets",
     ]
+
+
+def test_crate_versions_flow_through_plans_and_registry_checks(tmp_path: Path) -> None:
+    _, manifest = write_repo_fixture(tmp_path, manifest_wheels=["ubuntu-latest"], include_python=False)
+    original = manifest.read_text()
+    legacy = run_fixture_command(tmp_path, "list-publish-plan", manifest=manifest)
+    legacy_checks = run_fixture_command(tmp_path, "public-registry-check-plan", "--version", "1.4.2", manifest=manifest)
+    assert legacy.returncode == legacy_checks.returncode == 0
+    assert all(c["expected_version"] == "1.4.2" for c in json.loads(legacy_checks.stdout)["checks"])
+    without_override = run_fixture_command(tmp_path, "list-publish-plan", "--include-manifest", "--include-visibility", "--include-version", manifest=manifest)
+    assert all(line.endswith("|") for line in without_override.stdout.splitlines())
+    with patch.object(release_manifest_module, "registry_version_state", return_value="absent") as lookup:
+        assert release_manifest_module.check_version_publication(manifest, "1.4.2", "") == ([], [])
+    assert all("/1.4.2" in call.args[0] for call in lookup.call_args_list)
+
+    manifest.write_text(original.replace('[[crates]]', '[[crates]]\nversion = "0.8.0"', 1))
+    assert run_fixture_command(tmp_path, "list-publish-plan", manifest=manifest).stdout == legacy.stdout
+    plan = run_fixture_command(tmp_path, "list-publish-plan", "--include-manifest", "--include-visibility", "--include-version", manifest=manifest)
+    assert plan.returncode == 0, plan.stderr
+    assert [row.split("|")[-1] for row in plan.stdout.splitlines()] == ["0.8.0", ""]
+    result = run_fixture_command(tmp_path, "public-registry-check-plan", "--version", "1.4.2", manifest=manifest)
+    assert result.returncode == 0, result.stderr
+    assert [c["expected_version"] for c in json.loads(result.stdout)["checks"]] == ["0.8.0", "1.4.2"]
+    with patch.object(release_manifest_module, "registry_version_state", return_value="absent") as lookup:
+        assert release_manifest_module.check_version_publication(manifest, "1.4.2", "") == ([], [])
+    assert [call.args[0].rsplit("/", 1)[-1] for call in lookup.call_args_list] == ["0.8.0", "1.4.2"]
+
+
+@pytest.mark.parametrize("workflow", ["release.yml", "crates-publish.yml"])
+def test_publish_workflow_uses_crate_version_for_skip_and_visibility(workflow: str) -> None:
+    text = (repo_root() / ".github" / "workflows" / workflow).read_text()
+    block = text.split("          publish_if_missing() {", 1)[1].split("\n          done < <(", 1)[0]
+    shell = "\n".join(line[10:] for line in ("          publish_if_missing() {" + block).splitlines())
+    shell += '\ndone < <(printf "%s\\n" "first|0|first.toml|true|0.8.0" "second|0|second.toml|true|")\n'
+    program = '''set -eu
+version=1.4.2
+crate_exists() { echo "lookup:$1:$2"; [[ "$1" == first ]]; }
+cargo() { echo "cargo:$*"; }
+''' + shell
+    # The second crate's post-publish visibility is made deterministic in the stub.
+    program = program.replace('[[ "$1" == first ]]', '[[ "$1" == first || -f "$MARKER" ]]')
+    program = program.replace('echo "cargo:$*";', 'echo "cargo:$*"; touch "$MARKER";')
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        result = subprocess.run(["bash", "-c", program], capture_output=True, text=True,
+                                env={**os.environ, "MARKER": str(Path(root) / "published")}, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert "lookup:first:0.8.0" in result.stdout
+    assert "first 0.8.0 already published; skipping" in result.stdout
+    assert result.stdout.count("lookup:second:1.4.2") == 2
+    assert "cargo:publish --manifest-path second.toml --locked" in result.stdout
+    assert "--include-version" in text

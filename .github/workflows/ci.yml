@@ -77,6 +77,24 @@ jobs:
           mkdir -p "$consumer"
           "$SC_COMPOSE_PYTHON" plugins/sc-publish/install.py --input "${RUNNER_TEMP}/publish-kit-install.json" "$consumer"
           PYTHONPATH="$consumer/.github/scripts" "$SC_COMPOSE_PYTHON" -m pytest "$consumer/.github/scripts/tests" -q
+      - name: Run complete vendored consumer test suite
+        run: |
+          consumer="${RUNNER_TEMP}/publish-kit-complete-consumer"
+          mkdir -p "$consumer"
+          "$SC_COMPOSE_PYTHON" - "$consumer" <<'PY'
+          import json
+          import runpy
+          import sys
+          from pathlib import Path
+
+          examples = runpy.run_path(".integration/manifest_examples.py")
+          values = examples["complete_values"]()
+          consumer = Path(sys.argv[1])
+          examples["write_declared_files"](consumer, values)
+          Path(consumer, "install.json").write_text(json.dumps(values), encoding="utf-8")
+          PY
+          "$SC_COMPOSE_PYTHON" plugins/sc-publish/install.py --input "$consumer/install.json" "$consumer"
+          PYTHONPATH="$consumer/.github/scripts" "$SC_COMPOSE_PYTHON" -m pytest "$consumer/.github/scripts/tests" -q
       - name: Run generic manifest integration examples
         run: |
           "$SC_COMPOSE_PYTHON" .integration/manifest_examples.py

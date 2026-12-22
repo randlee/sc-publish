@@ -11,8 +11,6 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-import sc_compose
-
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = REPOSITORY_ROOT / "plugins" / "sc-publish"
@@ -81,7 +79,14 @@ def complete_values() -> dict[str, object]:
                 "manifest": "python/pyproject.toml",
                 "module": "example",
                 "publish": "pypi",
-            }
+            },
+            {
+                "artifact": "example-plugin-wheel",
+                "package": "example-plugin",
+                "manifest": "plugin/pyproject.toml",
+                "module": "example_plugin",
+                "publish": "pypi",
+            },
         ],
         "python_distributions": [
             {
@@ -152,19 +157,29 @@ def complete_values() -> dict[str, object]:
     }
 
 
+def write_declared_files(root: Path, values: dict[str, object]) -> None:
+    """Write the metadata files the manifest declares, as a real consumer repository holds them."""
+    for package in values["python_packages"]:
+        path = root / package["manifest"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'[project]\nname = "{package["package"]}"\nversion = "1.0.0"\n', encoding="utf-8")
+    for distribution in values["python_distributions"]:
+        if distribution.get("cargo_manifest"):
+            path = root / distribution["cargo_manifest"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f'[package]\nname = "{distribution["name"]}"\nversion = "1.0.0"\n', encoding="utf-8")
+
+
 def render(values: dict[str, object]) -> dict[str, object]:
     """Render the full manifest through the pinned Python binding contract."""
     spec = importlib.util.spec_from_file_location("sc_publish_install", INSTALLER)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    request = sc_compose.ComposeRequest(
-        root=PACKAGE_ROOT,
-        mode=sc_compose.ComposeMode.file(str(ARTIFACT_TEMPLATE.relative_to(PACKAGE_ROOT))),
-        vars_input=module.template_values(values),
-        policy=sc_compose.ComposePolicy(strict_undeclared_variables=True),
-    )
-    return tomllib.loads(sc_compose.compose_file(request).rendered_text)
+    with tempfile.TemporaryDirectory() as directory:
+        output = Path(directory) / "rendered.toml"
+        module.render_template(ARTIFACT_TEMPLATE, values, output)
+        return tomllib.loads(output.read_text(encoding="utf-8"))
 
 
 def verify_complete_contract() -> None:
