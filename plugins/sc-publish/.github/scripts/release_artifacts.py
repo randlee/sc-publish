@@ -322,7 +322,7 @@ def cmd_validate_manifest(args: argparse.Namespace) -> int:
             cargo_path = (workspace_toml.parent / crate["cargo_toml"]).resolve()
             if cargo_path == workspace_toml.resolve():
                 continue
-            if crate["cargo_toml"].removesuffix("/Cargo.toml") not in members and "workspace" not in tomllib.loads(cargo_path.read_text(encoding="utf-8")):
+            if crate["cargo_toml"].removesuffix("/Cargo.toml") not in members and "workspace" not in tomllib.loads(Path(crate["cargo_toml"]).read_text(encoding="utf-8")):
                 missing.append(crate["cargo_toml"])
         if missing:
             raise SystemExit(f"manifest references non-member crates: {', '.join(missing)}")

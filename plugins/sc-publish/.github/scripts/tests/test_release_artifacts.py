@@ -4214,9 +4214,9 @@ def test_single_crate_manifest_validates_and_checks_version(tmp_path: Path) -> N
         assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("package_version, expected_exit", [("1.1.0", 0), ("1.2.0", 1)])
-def test_root_package_literal_version_must_match_workspace(
-    tmp_path: Path, package_version: str, expected_exit: int
+@pytest.mark.parametrize("package_version", ["1.1.0", "1.2.0"])
+def test_workspace_root_package_literal_version_is_rejected(
+    tmp_path: Path, package_version: str
 ) -> None:
     workspace = tmp_path / "Cargo.toml"
     workspace.write_text(
@@ -4231,6 +4231,19 @@ def test_root_package_literal_version_must_match_workspace(
         encoding="utf-8",
     )
     result = run_verify_version_lockstep(workspace, manifest)
-    assert result.returncode == expected_exit, result.stderr
-    if expected_exit:
-        assert "[package].version must inherit workspace.package.version" in result.stderr
+    assert result.returncode != 0
+    assert "[package].version must inherit workspace.package.version" in result.stderr
+
+
+def test_workspace_root_without_workspace_version_is_rejected(tmp_path: Path) -> None:
+    workspace = tmp_path / "Cargo.toml"
+    workspace.write_text('[workspace]\n[package]\nname = "root"\nversion = "1.1.0"\n', encoding="utf-8")
+    manifest = tmp_path / "publish-artifacts.toml"
+    manifest.write_text(
+        '[[crates]]\nartifact = "root"\npackage = "root"\n'
+        'cargo_toml = "Cargo.toml"\npublish_order = 1\nwait_after_publish_seconds = 0\n',
+        encoding="utf-8",
+    )
+    result = run_verify_version_lockstep(workspace, manifest)
+    assert result.returncode != 0
+    assert "version source must declare [workspace.package].version" in result.stderr

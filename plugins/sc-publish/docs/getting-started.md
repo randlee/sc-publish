@@ -54,7 +54,7 @@ Commit the installed files. Release workflows run the kit from the release tag, 
 
 - `workspace_toml` names the root `Cargo.toml`. A workspace uses `[workspace.package].version` as its release version. A single-crate project may instead use `[package].version` in that root manifest.
 - List every non-root `cargo_toml` directory literally in `[workspace].members`. A glob such as `"crates/*"` fails `validate-manifest`; a root package needs no members entry.
-- Every `"publish": true` workspace member sets `version.workspace = true`. A root package may declare the release version directly in `[package].version`.
+- Every `"publish": true` workspace member sets `version.workspace = true`. A root package with no `[workspace]` may declare the release version directly in `[package].version`; a root package with `[workspace]` must use `version.workspace = true`.
 - Commit `Cargo.lock`. Preflight runs `cargo package --locked` and releases run `cargo publish --locked`.
 
 ```toml

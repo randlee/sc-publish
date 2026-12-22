@@ -260,7 +260,7 @@ def workspace_version(workspace_toml: Path) -> str:
     if isinstance(cargo_version, str) and cargo_version:
         return cargo_version
     package_version = data.get("package", {}).get("version")
-    if isinstance(package_version, str) and package_version:
+    if "workspace" not in data and isinstance(package_version, str) and package_version:
         return package_version
     project_version = data.get("project", {}).get("version")
     if isinstance(project_version, str) and project_version:
@@ -279,7 +279,7 @@ def _assert_workspace_inherited_version(workspace_toml: Path, relative_path: str
     path = _resolve_workspace_path(workspace_toml, relative_path)
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     value = data.get("package", {}).get("version")
-    if path.resolve() == workspace_toml.resolve() and value == workspace_version(workspace_toml):
+    if path.resolve() == workspace_toml.resolve() and "workspace" not in data:
         return
     if "workspace" in data and path.resolve() != workspace_toml.resolve():
         actual = data["workspace"].get("package", {}).get("version") if isinstance(value, dict) else value
