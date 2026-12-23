@@ -3342,7 +3342,8 @@ def test_release_workflow_collects_wheels_without_redundant_zip_sweep() -> None:
 def test_release_workflow_rehearsal_mode_avoids_production_side_effects() -> None:
     text = release_workflow_text()
 
-    assert 'if [[ "${GO_ENABLED:-false}" != "true" && "$target" == "production" ]]; then' in text
+    assert 'if [[ "$target" == "production" ]]; then' in text
+    assert "          GO_ENABLED: ${{" not in text
     assert text.count("echo \"build_ref=$main_sha\" >> \"$GITHUB_OUTPUT\"") == 1
     assert "needs.gate-and-tag.outputs.release_target == 'production'" in text
 
