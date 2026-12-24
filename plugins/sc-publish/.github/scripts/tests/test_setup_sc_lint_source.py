@@ -12,6 +12,9 @@ import unittest
 from unittest import mock
 import yaml
 import shutil
+import tarfile
+import zipfile
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'setup_sc_lint_source.py'
 spec = importlib.util.spec_from_file_location('setup_source', SCRIPT)
@@ -143,6 +146,121 @@ class SourceSetupTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'fresh consumer'):
                 setup.install('example/unavailable', 'a'*40, root, root)
             self.assertEqual(list(root.glob('sc-lint-source-*')), [])
+
+
+# Execute the shipped release steps with deterministic, local download archives.
+_RELEASE_CASES = [
+    ('legacy', False, 'crate_version', 'runner', False, False),
+    ('current-version-field', False, 'version', 'runner', False, False),
+    ('nested-only-prerelease', True, 'version', 'prerelease', False, False),
+    ('nested-no-helpers', True, 'version', 'none', False, False),
+    ('wrong-version', False, 'crate_version', 'runner', True, False),
+    ('missing-sibling', False, 'crate_version', 'runner', False, True),
+]
+
+
+def _release_archive(path, members, windows):
+    if windows:
+        with zipfile.ZipFile(path, 'w') as archive:
+            for name, data in members.items():
+                archive.writestr(name, data)
+    else:
+        with tarfile.open(path, 'w:gz') as archive:
+            for name, data in members.items():
+                payload = data.encode()
+                info = tarfile.TarInfo(name)
+                info.size = len(payload)
+                info.mode = 0o755
+                archive.addfile(info, io.BytesIO(payload))
+
+
+@pytest.mark.parametrize('shell', ['bash', 'pwsh'])
+@pytest.mark.parametrize('case,nested,field,utilities,wrong,missing', _RELEASE_CASES,
+                         ids=[row[0] for row in _RELEASE_CASES])
+def test_release_steps_handle_published_archive_contracts(tmp_path, shell, case, nested, field, utilities, wrong, missing):
+    if not shutil.which(shell):
+        pytest.skip(shell + ' is not installed')
+    windows = shell == 'pwsh'
+    version = '0.4.0' if field == 'crate_version' else '0.8.4'
+    target = 'x86_64-pc-windows-msvc' if windows else 'x86_64-unknown-linux-gnu'
+    prefix = f'sc-lint_{version}_{target}/bin/' if nested else ''
+    document = json.dumps({'ok': True, 'data': {field: '0.0.0' if wrong else version}})
+    binary = tmp_path / ('binary.zip' if windows else 'binary.tar.gz')
+    names = ['sc-lint', 'sc-lint-boundary', 'sc-lint-portability', 'sc-lint-runtime']
+    if missing:
+        names.remove('sc-lint-runtime')
+    executable = '#!/bin/sh\nprintf \'%s\\n\' \'' + document + "'\n"
+    _release_archive(binary, {prefix + name + ('.exe' if windows else ''): executable for name in names}, windows)
+    source = tmp_path / ('source.zip' if windows else 'source.tar.gz')
+    helpers = {'source/.just/run_lint.py': 'runner', 'source/.just/helper.py': 'helper'} if utilities == 'runner' else {}
+    if utilities == 'prerelease':
+        helpers['source/.just/prerelease_tag.py'] = 'must not overwrite consumer'
+    helpers['source/README.md'] = 'release source'
+    _release_archive(source, helpers, windows)
+    workspace, runner, tools = (tmp_path / name for name in ('consumer', 'runner', 'tools'))
+    for path in (workspace, runner, tools):
+        path.mkdir()
+    (workspace / '.just').mkdir()
+    sentinel = workspace / '.just/prerelease_tag.py'
+    sentinel.write_text('consumer-owned')
+    # No network is reachable through these download stand-ins.
+    curl = tools / 'curl'
+    curl.write_text('''#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  case "$1" in --output) output="$2"; shift 2 ;; *) url="$1"; shift ;; esac
+done
+case "$url" in */archive/*) input="$STUB_SOURCE" ;; *) input="$STUB_BINARY" ;; esac
+cp "$input" "$output"
+''')
+    curl.chmod(0o755)
+    github_path = tmp_path / 'github-path'
+    env = dict(os.environ, RUNNER_TEMP=str(runner), RUNNER_OS='Linux', RUNNER_ARCH='X64',
+               GITHUB_WORKSPACE=str(workspace), GITHUB_PATH=str(github_path), SC_LINT_VERSION=version,
+               SC_LINT_REPOSITORY='example/sc-lint', STUB_BINARY=str(binary), STUB_SOURCE=str(source),
+               STUB_VERSION_JSON=document, PATH=str(tools) + os.pathsep + os.environ['PATH'])
+    action = SCRIPT.parents[1] / 'actions/setup-sc-lint/action.yml'
+    steps = yaml.safe_load(action.read_text())['runs']['steps']
+    suffix = 'Windows' if windows else 'Unix'
+    names = [f'Install sc-lint release ({suffix})',
+             'Verify sc-lint version contract' + (' (Windows)' if windows else ''),
+             f'Materialize pinned sc-lint Python utilities ({suffix})']
+    prelude = '''$ErrorActionPreference = 'Stop'
+function Invoke-WebRequest {
+  param($Uri, $OutFile)
+  $inputPath = if ($Uri -like '*/archive/*') { $env:STUB_SOURCE } else { $env:STUB_BINARY }
+  Copy-Item -LiteralPath $inputPath -Destination $OutFile
+}
+function sc-lint { $env:STUB_VERSION_JSON }
+''' if windows else ''
+    results = []
+    for index, name in enumerate(names):
+        body = next(step['run'] for step in steps if step['name'] == name)
+        script = tmp_path / (f'step-{index}.ps1' if windows else f'step-{index}.sh')
+        script.write_text(prelude + body)
+        command = [shell, '-NoProfile', '-File', str(script)] if windows else [shell, str(script)]
+        result = subprocess.run(command, cwd=workspace, env=env, capture_output=True, text=True, timeout=30)
+        results.append(result)
+        if result.returncode:
+            break
+        if index == 0:
+            installed = Path(github_path.read_text(encoding='utf-8-sig').strip())
+            assert installed.name == ('bin' if nested else target)
+            assert (installed / ('sc-lint.exe' if windows else 'sc-lint')).is_file()
+            env['PATH'] = str(installed) + os.pathsep + env['PATH']
+    if wrong or missing:
+        assert results[-1].returncode != 0
+        assert len(results) == (1 if missing else 2)
+        assert ('missing sibling' if missing else ('expected version ' if windows else 'expected ') + version) in results[-1].stderr
+    else:
+        assert len(results) == 3 and all(result.returncode == 0 for result in results), [
+            (result.stdout, result.stderr) for result in results]
+        if utilities == 'runner':
+            assert (workspace / '.just/run_lint.py').read_text() == 'runner'
+            assert (workspace / '.just/helper.py').read_text() == 'helper'
+            assert (workspace / '.just/.sc-lint-runtime-version').read_text().strip() == version
+        else:
+            assert sorted(path.name for path in (workspace / '.just').iterdir()) == ['prerelease_tag.py']
+        assert sentinel.read_text() == 'consumer-owned'
 
 
 if __name__ == '__main__':
