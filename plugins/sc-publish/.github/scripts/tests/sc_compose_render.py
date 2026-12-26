@@ -9,7 +9,9 @@ class RenderFailed(Exception):
     """sc-compose refused the render; the text is its message."""
 
 
-def render_text(root: Path, template: str, variables: dict[str, object], *, strict: bool = True) -> str:
+def render_text(
+    root: Path, template: str, variables: dict[str, object], *, strict: bool = True
+) -> str:
     import sc_compose
 
     def checked(value):
@@ -17,10 +19,20 @@ def render_text(root: Path, template: str, variables: dict[str, object], *, stri
             raise RenderFailed(value.message)
         return value
 
-    composed = checked(sc_compose.compose_file(checked(sc_compose.ComposeRequest.create(
-        root=root,
-        mode=checked(sc_compose.ComposeMode.file(template)),
-        vars_input=variables,
-        policy=checked(sc_compose.ComposePolicy.create(strict_undeclared_variables=strict)),
-    ))))
+    composed = checked(
+        sc_compose.compose_file(
+            checked(
+                sc_compose.ComposeRequest.create(
+                    root=root,
+                    mode=checked(sc_compose.ComposeMode.file(template)),
+                    vars_input=variables,
+                    policy=checked(
+                        sc_compose.ComposePolicy.create(
+                            strict_undeclared_variables=strict
+                        )
+                    ),
+                )
+            )
+        )
+    )
     return composed.rendered_text
