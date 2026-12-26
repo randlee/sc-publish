@@ -12,7 +12,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-PACKAGE_ROOT = next(path for path in Path(__file__).resolve().parents if (path / "install.py").is_file())
+PACKAGE_ROOT = next(
+    path for path in Path(__file__).resolve().parents if (path / "install.py").is_file()
+)
 SCRIPTS = PACKAGE_ROOT / ".github" / "scripts"
 RENDERED = 'name = "rendered"\n'
 
@@ -92,12 +94,18 @@ def result_wheel(failing: str | None = None) -> types.ModuleType:
 
 def install_render(wheel: types.ModuleType, output: Path) -> None:
     # The values only feed the template; the fake wheel ignores them.
-    with patch.dict(sys.modules, {"sc_compose": wheel}), patch.object(INSTALL, "template_values", return_value={}):
+    with (
+        patch.dict(sys.modules, {"sc_compose": wheel}),
+        patch.object(INSTALL, "template_values", return_value={}),
+    ):
         INSTALL.render_template(Path("release/publish-artifacts.toml.j2"), {}, output)
 
 
 def go_install_render(wheel: types.ModuleType, output: Path) -> None:
-    with patch.dict(sys.modules, {"sc_compose": wheel}), patch.object(GO_INSTALL, "_template_values", return_value={}):
+    with (
+        patch.dict(sys.modules, {"sc_compose": wheel}),
+        patch.object(GO_INSTALL, "_template_values", return_value={}),
+    ):
         GO_INSTALL.render_config({}, output)
 
 
@@ -108,9 +116,18 @@ def wrapper_render(wheel: types.ModuleType, directory: Path) -> Path:
     (directory / "vars.json").write_text("{}", encoding="utf-8")
     output = directory / "out.txt"
     argv = [
-        "renderer", "render", "--mode", "file", "--root", str(directory),
-        "--file", "template.j2", "--var-file", str(directory / "vars.json"),
-        "--output", str(output),
+        "renderer",
+        "render",
+        "--mode",
+        "file",
+        "--root",
+        str(directory),
+        "--file",
+        "template.j2",
+        "--var-file",
+        str(directory / "vars.json"),
+        "--output",
+        str(output),
     ]
     with patch.object(sys, "argv", argv):
         if namespace["main"]() != 0:
@@ -130,8 +147,16 @@ class InstallRenderTemplateWheelTests(unittest.TestCase):
             self.assertEqual(request.mode.path, "release/publish-artifacts.toml.j2")
 
     def test_reports_every_returned_sc_error(self) -> None:
-        for failing in ("ComposeMode", "ComposePolicy", "ComposeRequest", "compose_file"):
-            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as temporary:
+        for failing in (
+            "ComposeMode",
+            "ComposePolicy",
+            "ComposeRequest",
+            "compose_file",
+        ):
+            with (
+                self.subTest(failing=failing),
+                tempfile.TemporaryDirectory() as temporary,
+            ):
                 output = Path(temporary) / "out.toml"
                 with self.assertRaisesRegex(RuntimeError, f"^{failing} failed$"):
                     install_render(result_wheel(failing), output)
@@ -149,10 +174,20 @@ class GoNativeModuleRenderConfigWheelTests(unittest.TestCase):
             self.assertTrue(request.policy.strict_undeclared_variables)
 
     def test_reports_every_returned_sc_error(self) -> None:
-        for failing in ("ComposeMode", "ComposePolicy", "ComposeRequest", "compose_file"):
-            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as temporary:
+        for failing in (
+            "ComposeMode",
+            "ComposePolicy",
+            "ComposeRequest",
+            "compose_file",
+        ):
+            with (
+                self.subTest(failing=failing),
+                tempfile.TemporaryDirectory() as temporary,
+            ):
                 with self.assertRaisesRegex(RuntimeError, f"^{failing} failed$"):
-                    go_install_render(result_wheel(failing), Path(temporary) / "out.toml")
+                    go_install_render(
+                        result_wheel(failing), Path(temporary) / "out.toml"
+                    )
 
 
 class RendererWrapperWheelTests(unittest.TestCase):
@@ -166,8 +201,16 @@ class RendererWrapperWheelTests(unittest.TestCase):
             self.assertEqual(request.mode.path, "template.j2")
 
     def test_reports_every_returned_sc_error(self) -> None:
-        for failing in ("ComposeMode", "ComposePolicy", "ComposeRequest", "compose_file"):
-            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as temporary:
+        for failing in (
+            "ComposeMode",
+            "ComposePolicy",
+            "ComposeRequest",
+            "compose_file",
+        ):
+            with (
+                self.subTest(failing=failing),
+                tempfile.TemporaryDirectory() as temporary,
+            ):
                 with self.assertRaises(SystemExit) as raised:
                     wrapper_render(result_wheel(failing), Path(temporary))
                 self.assertEqual(raised.exception.code, f"{failing} failed")
