@@ -1,9 +1,4 @@
-"""The kit renders through both sc-compose wheel shapes accepted by its floor.
-
-Wheels up to 1.9.x build objects with constructors and raise exceptions.
-Later wheels build objects with ``create()`` and return ``ScError`` values
-instead of raising. Each fake module below has exactly one of those shapes.
-"""
+"""The kit renders with the sc-compose 1.10 factory and error-value API."""
 
 from __future__ import annotations
 
@@ -42,33 +37,6 @@ BOOTSTRAP = _load("bootstrap_sc_compose_wheels", SCRIPTS / "bootstrap_sc_compose
 class _Value:
     def __init__(self, **fields: object) -> None:
         self.__dict__.update(fields)
-
-
-def legacy_wheel() -> types.ModuleType:
-    """Return a module with the 1.9.0 shape: constructors, no create(), no ScError."""
-    module = types.ModuleType("sc_compose")
-    module.calls = []
-
-    class ComposePolicy(_Value):
-        pass
-
-    class ComposeRequest(_Value):
-        pass
-
-    class ComposeMode:
-        @staticmethod
-        def file(path: str) -> _Value:
-            return _Value(path=path)
-
-    def compose_file(request: ComposeRequest) -> _Value:
-        module.calls.append(request)
-        return _Value(rendered_text=RENDERED)
-
-    module.ComposePolicy = ComposePolicy
-    module.ComposeRequest = ComposeRequest
-    module.ComposeMode = ComposeMode
-    module.compose_file = compose_file
-    return module
 
 
 def result_wheel(failing: str | None = None) -> types.ModuleType:
@@ -151,16 +119,15 @@ def wrapper_render(wheel: types.ModuleType, directory: Path) -> Path:
 
 
 class InstallRenderTemplateWheelTests(unittest.TestCase):
-    def test_renders_with_both_wheel_shapes(self) -> None:
-        for name, factory in (("1.9.0", legacy_wheel), ("create/ScError", result_wheel)):
-            with self.subTest(wheel=name), tempfile.TemporaryDirectory() as temporary:
-                wheel = factory()
-                output = Path(temporary) / "out.toml"
-                install_render(wheel, output)
-                self.assertEqual(output.read_text(encoding="utf-8"), RENDERED)
-                (request,) = wheel.calls
-                self.assertTrue(request.policy.strict_undeclared_variables)
-                self.assertEqual(request.mode.path, "release/publish-artifacts.toml.j2")
+    def test_renders_with_supported_wheel_shape(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            wheel = result_wheel()
+            output = Path(temporary) / "out.toml"
+            install_render(wheel, output)
+            self.assertEqual(output.read_text(encoding="utf-8"), RENDERED)
+            (request,) = wheel.calls
+            self.assertTrue(request.policy.strict_undeclared_variables)
+            self.assertEqual(request.mode.path, "release/publish-artifacts.toml.j2")
 
     def test_reports_every_returned_sc_error(self) -> None:
         for failing in ("ComposeMode", "ComposePolicy", "ComposeRequest", "compose_file"):
@@ -172,15 +139,14 @@ class InstallRenderTemplateWheelTests(unittest.TestCase):
 
 @unittest.skipIf(GO_INSTALL is None, "go-native-module package is not present")
 class GoNativeModuleRenderConfigWheelTests(unittest.TestCase):
-    def test_renders_with_both_wheel_shapes(self) -> None:
-        for name, factory in (("1.9.0", legacy_wheel), ("create/ScError", result_wheel)):
-            with self.subTest(wheel=name), tempfile.TemporaryDirectory() as temporary:
-                wheel = factory()
-                output = Path(temporary) / "out.toml"
-                go_install_render(wheel, output)
-                self.assertEqual(output.read_text(encoding="utf-8"), RENDERED)
-                (request,) = wheel.calls
-                self.assertTrue(request.policy.strict_undeclared_variables)
+    def test_renders_with_supported_wheel_shape(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            wheel = result_wheel()
+            output = Path(temporary) / "out.toml"
+            go_install_render(wheel, output)
+            self.assertEqual(output.read_text(encoding="utf-8"), RENDERED)
+            (request,) = wheel.calls
+            self.assertTrue(request.policy.strict_undeclared_variables)
 
     def test_reports_every_returned_sc_error(self) -> None:
         for failing in ("ComposeMode", "ComposePolicy", "ComposeRequest", "compose_file"):
@@ -190,15 +156,14 @@ class GoNativeModuleRenderConfigWheelTests(unittest.TestCase):
 
 
 class RendererWrapperWheelTests(unittest.TestCase):
-    def test_renders_with_both_wheel_shapes(self) -> None:
-        for name, factory in (("1.9.0", legacy_wheel), ("create/ScError", result_wheel)):
-            with self.subTest(wheel=name), tempfile.TemporaryDirectory() as temporary:
-                wheel = factory()
-                output = wrapper_render(wheel, Path(temporary))
-                self.assertEqual(output.read_text(encoding="utf-8"), RENDERED)
-                (request,) = wheel.calls
-                self.assertFalse(request.policy.strict_undeclared_variables)
-                self.assertEqual(request.mode.path, "template.j2")
+    def test_renders_with_supported_wheel_shape(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            wheel = result_wheel()
+            output = wrapper_render(wheel, Path(temporary))
+            self.assertEqual(output.read_text(encoding="utf-8"), RENDERED)
+            (request,) = wheel.calls
+            self.assertFalse(request.policy.strict_undeclared_variables)
+            self.assertEqual(request.mode.path, "template.j2")
 
     def test_reports_every_returned_sc_error(self) -> None:
         for failing in ("ComposeMode", "ComposePolicy", "ComposeRequest", "compose_file"):

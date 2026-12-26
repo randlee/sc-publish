@@ -101,19 +101,16 @@ def render_config(values: dict[str, object], output: Path) -> None:
             "plugins/sc-publish/.github/scripts/bootstrap_sc_compose.py first"
         ) from error
 
-    # Remove the 1.9.0 fallback when SC_COMPOSE_VERSION is 1.10.0 or later.
     def checked(value):
-        if isinstance(value, getattr(sc_compose, "ScError", ())):
+        if isinstance(value, sc_compose.ScError):
             raise RuntimeError(value.message)
         return value
 
-    policy = getattr(sc_compose.ComposePolicy, "create", sc_compose.ComposePolicy)
-    request = getattr(sc_compose.ComposeRequest, "create", sc_compose.ComposeRequest)
-    compose_request: ComposeRequest = checked(request(
+    compose_request: ComposeRequest = checked(sc_compose.ComposeRequest.create(
         root=PACKAGE_ROOT,
         mode=checked(sc_compose.ComposeMode.file(str(TEMPLATE.relative_to(PACKAGE_ROOT)))),
         vars_input=_template_values(values),
-        policy=checked(policy(strict_undeclared_variables=True)),
+        policy=checked(sc_compose.ComposePolicy.create(strict_undeclared_variables=True)),
     ))
     rendered = checked(sc_compose.compose_file(compose_request)).rendered_text
     tomllib.loads(rendered)
