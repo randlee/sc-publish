@@ -281,7 +281,7 @@ class ReleaseScriptTests(unittest.TestCase):
         script = SCRIPTS / "bootstrap_sc_compose.py"
         text = script.read_text(encoding="utf-8")
         probe = text[text.index("def installed_version"):text.index("def require_pinned_version")]
-        self.assertEqual(BOOTSTRAP.SC_COMPOSE_VERSION, "1.9.0")
+        self.assertEqual(BOOTSTRAP.SC_COMPOSE_VERSION, "1.10.1")
         self.assertIn('"venv"', text)
         self.assertIn('f"sc-compose>={SC_COMPOSE_VERSION}"', text)
         self.assertIn("from importlib.metadata import version", probe)
@@ -294,22 +294,22 @@ class ReleaseScriptTests(unittest.TestCase):
         self.assertIn("write_cli_wrapper", text)
 
     def test_bootstrap_rejects_every_wheel_below_the_floor(self) -> None:
-        for installed in ("1.5.0", "1.8.9", "1.9.0rc1"):
+        for installed in ("1.5.0", "1.10.0", "1.10.1rc1"):
             with self.subTest(installed=installed), self.assertRaisesRegex(
                 SystemExit,
-                rf"found '{re.escape(installed)}'; required at least 1\.9\.0",
+                rf"found '{re.escape(installed)}'; required at least 1\.10\.1",
             ):
                 BOOTSTRAP.require_pinned_version(installed)
 
     def test_bootstrap_accepts_the_floor_and_newer_wheels(self) -> None:
-        for installed in ("1.9.0", "1.9.1", "1.10.0", "2.0.0"):
+        for installed in ("1.10.1", "1.10.2", "2.0.0"):
             with self.subTest(installed=installed):
                 BOOTSTRAP.require_pinned_version(installed)
 
     def test_bootstrap_reinstalls_a_wheel_below_the_floor(self) -> None:
         python = Path("/tmp/sc-compose-python")
         with (
-            patch.object(BOOTSTRAP, "installed_version", side_effect=["1.5.0", "1.9.0"]),
+            patch.object(BOOTSTRAP, "installed_version", side_effect=["1.5.0", "1.10.1"]),
             patch.object(BOOTSTRAP, "install_pinned_wheel") as install,
         ):
             BOOTSTRAP.provision_pinned_wheel(python)
@@ -317,7 +317,7 @@ class ReleaseScriptTests(unittest.TestCase):
 
     def test_bootstrap_does_not_reinstall_a_wheel_at_or_above_the_floor(self) -> None:
         python = Path("/tmp/sc-compose-python")
-        for installed in ("1.9.0", "1.10.0"):
+        for installed in ("1.10.1", "1.10.2"):
             with (
                 self.subTest(installed=installed),
                 patch.object(BOOTSTRAP, "installed_version", return_value=installed),
@@ -349,13 +349,13 @@ class ReleaseScriptTests(unittest.TestCase):
         package_readme = (PACKAGE_ROOT / "README.md").read_text(encoding="utf-8")
 
         self.assertEqual(bootstrap.count('SC_COMPOSE_VERSION = "'), 1)
-        self.assertIn('SC_COMPOSE_VERSION = "1.9.0"', bootstrap)
+        self.assertIn('SC_COMPOSE_VERSION = "1.10.1"', bootstrap)
         self.assertIn("bootstrap_sc_compose.py", ci)
         self.assertNotRegex(ci, r"sc-compose-[0-9]")
         self.assertIn('"$SC_COMPOSE_PYTHON"', ci)
         self.assertIn("bootstrap_sc_compose.py", root_readme)
         self.assertNotRegex(root_readme, r"sc-publish-[0-9]")
-        self.assertIn("sc-compose >=1.9.0 renderer wheel", package_readme)
+        self.assertIn("sc-compose >=1.10.1 renderer wheel", package_readme)
 
         for path in repository.rglob("*"):
             if not path.is_file() or ".git" in path.parts or "tests" in path.parts:
