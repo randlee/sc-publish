@@ -152,5 +152,6 @@ jobs:
             echo "::error::No release asset of ${RELEASE_TAG} matches ${ASSET_PATTERN}" >&2
             exit 1
           fi
+          GH_TOKEN="${GITHUB_TOKEN}" gh repo sync "${KOMAC_FORK_OWNER}/winget-pkgs" --source microsoft/winget-pkgs
           komac update "${IDENTIFIER}" --version "${version}" --submit --urls "${urls[@]}"
           komac cleanup --only-merged
