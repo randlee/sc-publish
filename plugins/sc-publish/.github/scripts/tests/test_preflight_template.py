@@ -39,5 +39,7 @@ class PreflightTemplateTests(unittest.TestCase):
                     value or "",
                 )
         del context["recipient"]
-        with self.assertRaisesRegex(RenderFailed, "missing required variable: recipient"):
+        with self.assertRaisesRegex(
+            RenderFailed, "missing required variable: recipient"
+        ):
             render_text(PACKAGE_ROOT, TEMPLATE, context)

@@ -70,6 +70,7 @@ required_variables:
   - channel_rehearsal_winget
   - channels.winget.identifier
   - channels.winget.installer_target
+  - channel_winget_manifest_version
   - has_readme_dependency_crate
   - has_renderer_archive_path
   - has_workspace_toml
@@ -221,7 +222,7 @@ target = {{ asset.target }}
 workflow = {{ channels.winget.workflow }}
 dispatch_inputs = {{ channels.winget.dispatch_inputs }}{{ channel_rehearsal_winget }}
 identifier = {{ channels.winget.identifier }}
-installer_target = {{ channels.winget.installer_target }}
+installer_target = {{ channels.winget.installer_target }}{{ channel_winget_manifest_version }}
 {% endif %}
 
 {% if has_channel_scoop %}

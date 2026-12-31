@@ -413,6 +413,9 @@ def load_install_values(path: Path) -> dict[str, object]:
         channel = _require_mapping(channels[name], f"channels.{name}")
         for field in fields:
             _require_string(channel.get(field), f"channels.{name}.{field}")
+    if ("winget" in channels and "manifest_version" in channels["winget"]
+            and channels["winget"]["manifest_version"] != "1.28.0"):
+        raise argparse.ArgumentTypeError("channels.winget.manifest_version must be 1.28.0 when set")
     if "scoop" in channels:
         scoop = _require_mapping(channels["scoop"], "channels.scoop")
         if ("binary" in scoop) == ("binaries" in scoop):
@@ -745,6 +748,8 @@ def template_values(values: dict[str, object]) -> dict[str, object]:
         "python_distributions": distributions,
         "npm_packages": [_toml_scalars(entry) for entry in values.get("npm_packages", [])],
         "channels": converted_channels,
+        "channel_winget_manifest_version": ("\nmanifest_version = " + _toml_literal(channels["winget"]["manifest_version"])
+                                            if "winget" in channels and "manifest_version" in channels["winget"] else ""),
         **{
             f"channel_rehearsal_{name}": "".join(
                 f"\n{key} = {_toml_literal(channels[name][key])}"
@@ -835,20 +840,17 @@ def render_template(template: Path, values: dict[str, object], output: Path) -> 
             ".github/scripts/bootstrap_sc_compose.py first"
         ) from error
 
-    # Remove the 1.9.0 fallback when SC_COMPOSE_VERSION is 1.10.0 or later.
     def checked(value):
-        if isinstance(value, getattr(sc_compose, "ScError", ())):
+        if isinstance(value, sc_compose.ScError):
             raise RuntimeError(value.message)
         return value
 
-    policy = getattr(sc_compose.ComposePolicy, "create", sc_compose.ComposePolicy)
-    request = getattr(sc_compose.ComposeRequest, "create", sc_compose.ComposeRequest)
     template_path = template if template.is_absolute() else PACKAGE_ROOT / template
-    compose_request: ComposeRequest = checked(request(
+    compose_request: ComposeRequest = checked(sc_compose.ComposeRequest.create(
         root=PACKAGE_ROOT,
         mode=checked(sc_compose.ComposeMode.file(str(template_path.relative_to(PACKAGE_ROOT)))),
         vars_input=template_values(values),
-        policy=checked(policy(strict_undeclared_variables=True)),
+        policy=checked(sc_compose.ComposePolicy.create(strict_undeclared_variables=True)),
     ))
     rendered = checked(sc_compose.compose_file(compose_request)).rendered_text
     tomllib.loads(rendered)

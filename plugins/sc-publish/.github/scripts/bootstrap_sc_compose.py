@@ -14,7 +14,7 @@ from pathlib import Path
 # package; any newer release is accepted. The published wheel provides bindings
 # only; publisher agents use their consumer's CLI and do not import these
 # bindings directly.
-SC_COMPOSE_VERSION = "1.9.0"
+SC_COMPOSE_VERSION = "1.10.1"
 
 
 def python_path(venv: Path) -> Path:
@@ -124,19 +124,16 @@ def main() -> int:
     args = parser.parse_args()
     variables = json.loads(Path(args.var_file).read_text(encoding="utf-8"))
 
-    # Remove the 1.9.0 fallback when SC_COMPOSE_VERSION is 1.10.0 or later.
     def checked(value):
-        if isinstance(value, getattr(sc_compose, "ScError", ())):
+        if isinstance(value, sc_compose.ScError):
             raise SystemExit(value.message)
         return value
 
-    policy = getattr(sc_compose.ComposePolicy, "create", sc_compose.ComposePolicy)
-    request = getattr(sc_compose.ComposeRequest, "create", sc_compose.ComposeRequest)
-    compose_request = checked(request(
+    compose_request = checked(sc_compose.ComposeRequest.create(
         root=args.root,
         mode=checked(sc_compose.ComposeMode.file(args.file)),
         vars_input=variables,
-        policy=checked(policy(strict_undeclared_variables=False)),
+        policy=checked(sc_compose.ComposePolicy.create(strict_undeclared_variables=False)),
     ))
     rendered = checked(sc_compose.compose_file(compose_request)).rendered_text
     Path(args.output).write_text(rendered, encoding="utf-8")

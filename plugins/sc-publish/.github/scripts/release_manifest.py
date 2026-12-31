@@ -485,6 +485,9 @@ def _channel_config(manifest: dict, channel_name: str) -> dict:
         raise SystemExit(f"manifest must define [channels.{channel_name}]") from error
     if not isinstance(channel, dict):
         raise SystemExit(f"[channels.{channel_name}] must be a table")
+    if (channel_name == "winget" and "manifest_version" in channel
+            and channel["manifest_version"] != "1.28.0"):
+        raise SystemExit("[channels.winget].manifest_version must be 1.28.0 when set")
     return channel
 
 
@@ -840,3 +843,50 @@ def _channel_credential_rehearsal(
     if not isinstance(tag_input, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", tag_input) or tag_input in rehearsal_inputs:
         raise SystemExit(f"[channels.{channel_name}].credential_rehearsal_tag_input must be a unique workflow input identifier")
     return workflow, rehearsal_inputs
+
+
+def validate_winget_paths(manifests: Path, allowed_urls: set[str]) -> None:
+    import io
+    import zipfile
+    from urllib.request import urlopen
+    import yaml
+
+    installers = list(manifests.rglob("*.installer.yaml"))
+    if len(installers) != 1:
+        raise ValueError(f"expected one installer manifest, found {len(installers)}")
+    manifest = yaml.safe_load(installers[0].read_text(encoding="utf-8"))
+    if (not isinstance(manifest, dict) or not isinstance(manifest.get("Installers"), list)
+            or not manifest["Installers"]):
+        raise ValueError("installer manifest has no installers")
+    if any(not isinstance(manifest.get(key), str) or not manifest[key]
+           for key in ("PackageIdentifier", "PackageVersion")):
+        raise ValueError("installer manifest has no package identifier or version")
+    others = [yaml.safe_load(path.read_text(encoding="utf-8"))
+              for path in manifests.rglob("*.yaml") if path != installers[0]]
+    for kind in ("version", "defaultLocale"):
+        matching = [item for item in others
+                    if isinstance(item, dict) and item.get("ManifestType") == kind]
+        if len(matching) != 1 or any(matching[0].get(key) != manifest.get(key)
+                                     for key in ("PackageIdentifier", "PackageVersion")):
+            raise ValueError(f"expected one matching {kind} manifest")
+    archives: dict[str, set[str]] = {}
+    for installer in manifest["Installers"]:
+        if not isinstance(installer, dict):
+            raise ValueError("invalid installer entry")
+        paths = installer.get("NestedInstallerFiles", manifest.get("NestedInstallerFiles", []))
+        if not isinstance(paths, list):
+            raise ValueError("NestedInstallerFiles must be a list")
+        if not paths:
+            continue
+        url = installer.get("InstallerUrl")
+        if not isinstance(url, str) or url not in allowed_urls:
+            raise ValueError(f"installer URL is not a selected release asset: {url!r}")
+        if url not in archives:
+            with urlopen(url, timeout=60) as response:
+                data = response.read()
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                archives[url] = set(archive.namelist())
+        for entry in paths:
+            path = entry.get("RelativeFilePath") if isinstance(entry, dict) else None
+            if not isinstance(path, str) or not path or path not in archives[url]:
+                raise ValueError(f"nested installer path {path!r} not found in {url}")
