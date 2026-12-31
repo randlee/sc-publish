@@ -43,6 +43,7 @@ from release_manifest import (
     workspace_members,
     workspace_version,
     validate_prerelease,
+    validate_winget_paths,
     validate_publish_order,
 )
 from release_registry import cmd_check_version_unpublished, cmd_registry_status
@@ -470,6 +471,11 @@ def cmd_release_package_config(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_validate_winget_paths(args: argparse.Namespace) -> int:
+    validate_winget_paths(Path(args.manifests), set(args.urls))
+    return 0
+
+
 def cmd_channel_config(args: argparse.Namespace) -> int:
     manifest = load_manifest(Path(args.manifest))
     project = _require_project(manifest)
@@ -891,6 +897,11 @@ def main() -> int:
     p.add_argument("--manifest", required=True)
     p.add_argument("--target", required=True)
     p.set_defaults(func=cmd_release_package_config)
+
+    p = sub.add_parser("validate-winget-paths")
+    p.add_argument("manifests")
+    p.add_argument("urls", nargs="+")
+    p.set_defaults(func=cmd_validate_winget_paths)
 
     p = sub.add_parser("channel-config")
     p.add_argument("--manifest", required=True)

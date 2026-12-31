@@ -126,6 +126,32 @@ jobs:
           chmod +x "${KOMAC_DIR}/komac"
           echo "${KOMAC_DIR}" >> "$GITHUB_PATH"
 
+      # The opt-in uses the old generator for correct ZIP paths and a newer
+      # submitter for the requested schema. One version suffices once a newer
+      # Komac is shown to resolve nested paths against the new archive.
+      - uses: actions/checkout@v5
+        if: ${{ steps.winget_probe.outputs.already_published != 'true' && fromJSON(needs.verify-release.outputs.channel_config).channel.manifest_version == '1.28.0' }}
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Install opt-in WinGet manifest tools
+        if: ${{ steps.winget_probe.outputs.already_published != 'true' && fromJSON(needs.verify-release.outputs.channel_config).channel.manifest_version == '1.28.0' }}
+        shell: bash
+        env:
+          KOMAC_SUBMIT_URL: https://github.com/russellbanks/Komac/releases/download/v2.17.2/komac-2.17.2-x86_64-unknown-linux-gnu.tar.gz
+          KOMAC_SUBMIT_SHA256: b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966
+          KOMAC_SUBMIT_DIR: ${{ runner.temp }}/komac-submit
+        run: |
+          set -euo pipefail
+          mkdir -p "${KOMAC_SUBMIT_DIR}"
+          curl -fsSL -o "${KOMAC_SUBMIT_DIR}/komac.tar.gz" "${KOMAC_SUBMIT_URL}"
+          echo "${KOMAC_SUBMIT_SHA256}  ${KOMAC_SUBMIT_DIR}/komac.tar.gz" | sha256sum -c -
+          tar -xzf "${KOMAC_SUBMIT_DIR}/komac.tar.gz" -C "${KOMAC_SUBMIT_DIR}" komac
+          mv "${KOMAC_SUBMIT_DIR}/komac" "${KOMAC_SUBMIT_DIR}/komac-submit"
+          chmod +x "${KOMAC_SUBMIT_DIR}/komac-submit"
+          echo "${KOMAC_SUBMIT_DIR}" >> "$GITHUB_PATH"
+          python3 -m venv "${KOMAC_SUBMIT_DIR}/venv"
+          "${KOMAC_SUBMIT_DIR}/venv/bin/python" -m pip install PyYAML==6.0.2
+
       - name: Publish to Winget
         if: ${{ steps.winget_probe.outputs.already_published != 'true' }}
         shell: bash
@@ -139,6 +165,9 @@ jobs:
           ASSET_PATTERN: ${{ fromJSON(needs.verify-release.outputs.channel_config).asset_patterns[0] }}
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_REPOSITORY: ${{ github.repository }}
+          MANIFEST_VERSION: ${{ fromJSON(needs.verify-release.outputs.channel_config).channel.manifest_version || '' }}
+          KOMAC_SUBMIT_DIR: ${{ runner.temp }}/komac-submit
+          MANIFEST_OUTPUT: ${{ runner.temp }}/winget-manifests
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#v}"
@@ -152,6 +181,13 @@ jobs:
             echo "::error::No release asset of ${RELEASE_TAG} matches ${ASSET_PATTERN}" >&2
             exit 1
           fi
-          GH_TOKEN="${GITHUB_TOKEN}" gh repo sync "${KOMAC_FORK_OWNER}/winget-pkgs" --source microsoft/winget-pkgs
-          komac update "${IDENTIFIER}" --version "${version}" --submit --urls "${urls[@]}"
+          if [[ -n "${MANIFEST_VERSION:-}" ]]; then
+            komac update "${IDENTIFIER}" --version "${version}" --dry-run --output "${MANIFEST_OUTPUT}" --urls "${urls[@]}"
+            "${KOMAC_SUBMIT_DIR}/venv/bin/python" .github/scripts/release_artifacts.py validate-winget-paths "${MANIFEST_OUTPUT}" "${urls[@]}"
+            GH_TOKEN="${GITHUB_TOKEN}" gh repo sync "${KOMAC_FORK_OWNER}/winget-pkgs" --source microsoft/winget-pkgs
+            komac-submit submit "${MANIFEST_OUTPUT}" --yes
+          else
+            GH_TOKEN="${GITHUB_TOKEN}" gh repo sync "${KOMAC_FORK_OWNER}/winget-pkgs" --source microsoft/winget-pkgs
+            komac update "${IDENTIFIER}" --version "${version}" --submit --urls "${urls[@]}"
+          fi
           komac cleanup --only-merged

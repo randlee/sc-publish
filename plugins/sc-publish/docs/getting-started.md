@@ -275,6 +275,7 @@ dispatch remains unchanged.
 ```
 
 - **Templates:** none. `winget-publish.yml` derives the new manifest from the previous winget-pkgs version.
+- **Optional manifest version:** add `"manifest_version": "1.28.0"` to `channels.winget` to opt into the newer manifest format. The workflow generates with Komac 2.16.0, checks nested paths in the release ZIP, and submits with pinned Komac 2.17.2. Without this field it uses the existing single-Komac submission path.
 - **Setup:**
   - Fork `microsoft/winget-pkgs` into the account that owns this repository.
   - Submit the first version by hand, for example with `wingetcreate new`, and wait for it to merge. The workflow only updates an existing package.
