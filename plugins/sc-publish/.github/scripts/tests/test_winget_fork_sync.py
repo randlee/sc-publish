@@ -21,7 +21,8 @@ set -eu
 if [[ "$1" == api ]]; then
   printf '%s' '{"assets":[{"name":"app.zip","browser_download_url":"https://example.invalid/app.zip"}]}'
 elif [[ "$1 $2" == 'repo sync' ]]; then
-  [[ "$3" == 'fork-owner/winget-pkgs' && "$GH_TOKEN" == 'publish-token' ]]
+  [[ "$3" == 'fork-owner/winget-pkgs' && "$GH_TOKEN" == 'publish-token' ]] || exit 4
+  [[ "$4" == '--source' && "$5" == 'microsoft/winget-pkgs' ]] || exit 5
   [[ "$FAIL_SYNC" != 1 ]] || exit 7
   touch "$SYNCED"
 else
@@ -32,7 +33,7 @@ fi
     komac.write_text('''#!/bin/bash
 set -eu
 if [[ "$1" == update ]]; then
-  [[ -f "$SYNCED" ]]
+  [[ -f "$SYNCED" ]] || exit 6
   touch "$SUBMITTED"
 fi
 ''')
