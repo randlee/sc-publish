@@ -6,10 +6,11 @@ All role-specific background channel workers must read this file, then
 
 ## Assignment
 
-For publishing work, require an envelope from `publisher` with the exact
-channel, manifest-derived dispatch plan, matching preflight contract, and
-matching preflight result. A read-only availability inquiry may contain only a
-channel plus candidate name/version and is delegated by `publisher` as a
+For publishing work, require an envelope from the publish agent (the teammate
+assigned the role in `publisher.md`) with the exact channel,
+manifest-derived dispatch plan, matching preflight contract, and matching
+preflight result. A read-only availability inquiry may contain only a
+channel plus candidate name/version and is delegated by the publish agent as a
 background task.
 
 If the assigned channel requires a direct template render, read
@@ -25,7 +26,7 @@ renderer contract.
   observed `passed`, `failed`, or `blocked` result.
 - When a failed upstream release-authorization gate deliberately prevents a
   contract check from running, record it in `required_checks` with the
-  sanitized reason supplied by `publisher`. Do not put `required` in
+  sanitized reason supplied by the publish agent. Do not put `required` in
   `checks.status` and do not relabel the channel itself as `blocked` when the
   authorization failure is evaluated negative evidence.
 - Never ask for, inspect, print, or substitute a token.
@@ -35,14 +36,14 @@ renderer contract.
 
 ## Result
 
-Return exactly one fenced JSON object to the parent `publisher` task on both
+Return exactly one fenced JSON object to the parent publish agent task on both
 success and failure. Missing, malformed, or incomplete JSON is a reporting
 contract failure and must never be treated as task completion. Preserve full
 sanitized diagnostics; redact credentials and sensitive values only.
 Failed or blocked results must contain an error object with meaningful
 `message`/`details`, or a non-empty sanitized diagnostic. An error code or bare
-error string alone is insufficient. The parent
-publisher validates the complete raw responses with `.github/scripts/worker_result.py`
+error string alone is insufficient. The publish agent
+validates the complete raw responses with `.github/scripts/worker_result.py`
 before accepting channel completion.
 
 ```json

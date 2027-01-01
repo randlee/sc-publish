@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       run_by_agent:
-        description: "Must be 'publisher' (agent ownership assertion)"
+        description: "Role assertion, not an agent name. Must be 'publisher': run by the agent assigned the publisher role"
         required: true
         default: "publisher"
         type: string
@@ -43,7 +43,7 @@ jobs:
           set -euo pipefail
           runner='${{ github.event.inputs.run_by_agent }}'
           if [[ "$runner" != "publisher" ]]; then
-            echo "Preflight must be executed by publisher agent. Got run_by_agent='$runner'" >&2
+            echo "Preflight must be run by the agent assigned the publisher role. Pass run_by_agent=publisher whatever that agent is named. Got run_by_agent='$runner'" >&2
             exit 1
           fi
 

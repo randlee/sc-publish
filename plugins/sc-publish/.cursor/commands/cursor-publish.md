@@ -8,7 +8,7 @@ Run **sc-publish** release preflight or publish in this Cursor session.
 2. Read `.cursor/agents/publisher.md` (Cursor profile).
 3. Read `.claude/agents/publisher.md` for shared tag/manifest/retry policy.
 4. **Inline only** — do not spawn Task subagents for channel workers.
-5. Do not run publisher as a **background** subagent under Multitask Mode.
+5. Do not run the publish agent as a **background** subagent under Multitask Mode.
 6. Never `git push origin v*` from local git.
 
 ## ATM vs Cursor
@@ -26,6 +26,8 @@ python3 .github/scripts/release_artifacts.py validate-manifest \
 gh workflow run release-preflight.yml --ref main \
   -f version="${VERSION}" -f run_by_agent=publisher
 ```
+
+`run_by_agent=publisher` names the role. Pass it whatever your own name is.
 
 After authorized publish on `main`, trigger the root release workflow per
 release-state strategy (typically tag via GitHub Release API — not local tag

@@ -2,7 +2,8 @@
 
 ## Goal
 
-Prove that a fresh publisher agent recovers only failed structured results and
+Prove that a fresh publish agent (a teammate assigned the role in
+`publisher.md`) recovers only failed structured results and
 that a partial crates.io result preserves the tag and retries the missing crate
 set without replaying successful release work.
 
@@ -15,7 +16,8 @@ record the case as not applicable rather than fabricating a crate result.
    channel names, and manifest path from it. Do not hardcode a package,
    channel, repository, or destination name in the evaluation assignment.
 2. Use a disposable local worktree and fresh full ATM teammate with an
-   evaluation-only identity such as `publisher-eval-recovery`.
+   evaluation-only identity such as `<publish-agent>-eval-recovery`; never use
+   the production publish agent or its identity for this evaluation.
 3. Give it a rendered `../publish.xml.j2` assignment with the derived
    `manifest_path`, the separate named evaluator/coordinator identity as
    `recipient`, not the evaluated publisher teammate,

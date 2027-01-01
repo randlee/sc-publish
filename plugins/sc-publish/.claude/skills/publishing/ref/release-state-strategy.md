@@ -28,19 +28,19 @@ the source of truth for artifacts, channels, and publish order.
 | Starting state | Correct path |
 | --- | --- |
 | Code only on `feature/*` or `fix/*` | Merge it to `develop` first, then follow the `develop` path. Only a release-branch fix may bypass `develop`. |
-| Code on `develop` | Under explicit publisher assignment, dispatch `release-candidate.yml` for the version. Create `release/*` from `release-candidate-vX.Y.Z`, prepare the version and release PR, then run readiness preflight on that branch. Fix readiness failures there. After merge, run final preflight on the exact `main` commit; publish only if it passes. |
+| Code on `develop` | Under explicit assignment, the publish agent (the teammate assigned the role in `publisher.md`) dispatches `release-candidate.yml` for the version. Create `release/*` from `release-candidate-vX.Y.Z`, prepare the version and release PR, then run readiness preflight on that branch. Fix readiness failures there. After merge, run final preflight on the exact `main` commit; publish only if it passes. |
 | Code on `main` | Run final preflight on `main` and publish if it passes. The matching release-candidate tag must already be an ancestor of `main`. If it does not, return to the `develop` path and cut the candidate before proceeding. |
 | Code on `release/*` | Confirm the branch descends from `release-candidate-vX.Y.Z`, run readiness preflight there, and fix failures there. Merge to `main`, then run final preflight on the exact merged `main` commit before publishing. |
 
 ## Candidate Cut and Post-Cut Drift
 
 Only the `Release Candidate` GitHub workflow may create a release-candidate
-tag. Under an explicit assignment, `publisher` dispatches that workflow before
+tag. Under an explicit assignment, the publish agent dispatches that workflow before
 creating the release branch. It must not use a local `git tag` or `git push`
 command. Reusing a tag is safe only when the workflow proves it is an ancestor
 of the current `origin/develop`.
 
-Before every readiness or final preflight, `publisher` records the complete
+Before every readiness or final preflight, the publish agent records the complete
 diff from `release-candidate-vX.Y.Z` to the checked release ref:
 
 ```bash
@@ -48,7 +48,7 @@ git diff --name-status "release-candidate-vX.Y.Z"..<release-ref>
 ```
 
 Release metadata and release-branch fixes are allowed. If the recorded diff
-includes non-trivial implementation or dependency changes, `publisher` must
+includes non-trivial implementation or dependency changes, the publish agent must
 flag them to the named coordinator and obtain an explicit decision before
 publishing. It must never silently treat them as metadata. `develop` commits
 made after the candidate tag are outside this comparison and do not delay the

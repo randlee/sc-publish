@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -36,6 +37,70 @@ class PublishingAssetTests(unittest.TestCase):
         self.assertIn("spawn_policy: named_teammate_required", text)
         self.assertIn("role-specific background workers", text)
         self.assertIn("Never ask whether a token exists", text)
+
+    def test_publish_agent_is_a_role_and_not_a_required_teammate_name(self) -> None:
+        role = " ".join((AGENTS / "publisher.md").read_text(encoding="utf-8").split())
+        skill = " ".join((PUBLISHING / "SKILL.md").read_text(encoding="utf-8").split())
+        for text in (role, skill):
+            self.assertIn("the publish agent (the teammate assigned the role in", text)
+            self.assertIn("exactly one production publish agent", text)
+            self.assertIn("named, full ATM teammate", text)
+            self.assertIn("Do not use an unnamed background agent", text)
+        self.assertIn("release-specific identity such as `<publish-agent>-<version>`", role)
+        self.assertIn("cannot be mistaken for the production publish agent", role)
+        self.assertIn("do not create version-specific production identities", skill)
+        self.assertIn("rmux claude <publish-agent> --team <team-name>", skill)
+        self.assertIn("rmux codex <publish-agent> --team <team-name>", skill)
+        self.assertIn("`ATM_IDENTITY=<publish-agent>`", skill)
+
+        # Only kit-owned files: a consumer's own documents are never checked.
+        documents = [
+            AGENTS / "publisher.md",
+            AGENTS / "publisher-channel-protocol.md",
+            PACKAGE_ROOT / ".cursor" / "agents" / "publisher.md",
+            PACKAGE_ROOT / ".cursor" / "commands" / "cursor-publish.md",
+            PACKAGE_ROOT / ".cursor" / "skills" / "cursor-publish" / "SKILL.md",
+            *(path for path in PUBLISHING.rglob("*") if path.suffix in {".md", ".j2", ".yaml"}),
+        ]
+        if (PACKAGE_ROOT / ".sc-publish-source-root").is_file():
+            documents += [PACKAGE_ROOT / "README.md", PACKAGE_ROOT / "docs" / "getting-started.md"]
+        for document in documents:
+            text = " ".join(document.read_text(encoding="utf-8").split())
+            with self.subTest(document=document.relative_to(PACKAGE_ROOT)):
+                self.assertNotRegex(
+                    text,
+                    r"identity is exactly|ATM_IDENTITY=publisher|rmux \w+ publisher\b"
+                    r"|named `?publisher|ATM `publisher`|production `publisher`|Agent name:",
+                )
+
+    def test_run_by_agent_asserts_the_publisher_role(self) -> None:
+        import yaml
+
+        for name, job in (
+            ("release-candidate.yml", "establish-provenance"),
+            ("release-preflight.yml", "preflight"),
+        ):
+            path = PACKAGE_ROOT / ".github" / "workflows" / name
+            # BaseLoader keeps the `on` key a string.
+            workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+            field = workflow["on"]["workflow_dispatch"]["inputs"]["run_by_agent"]
+            self.assertEqual(field["default"], "publisher")
+            self.assertIn("Role assertion, not an agent name", field["description"])
+            step = next(
+                step
+                for step in workflow["jobs"][job]["steps"]
+                if step.get("name") == "Enforce publisher ownership input"
+            )
+            for value, accepted in (("publisher", True), ("someone-else", False)):
+                with self.subTest(workflow=name, value=value):
+                    script = step["run"].replace("${{ github.event.inputs.run_by_agent }}", value)
+                    result = subprocess.run(
+                        ["bash", "-c", script], capture_output=True, text=True, check=False
+                    )
+                    self.assertEqual(result.returncode == 0, accepted, result.stderr)
+                    if not accepted:
+                        self.assertIn("agent assigned the publisher role", result.stderr)
+                        self.assertIn("run_by_agent=publisher whatever that agent is named", result.stderr)
 
     def test_release_candidate_workflow_and_shared_policy_require_provenance(self) -> None:
         workflow = (PACKAGE_ROOT / ".github" / "workflows" / "release-candidate.yml").read_text(
