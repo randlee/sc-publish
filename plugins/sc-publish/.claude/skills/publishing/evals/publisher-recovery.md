@@ -20,7 +20,7 @@ record the case as not applicable rather than fabricating a crate result.
    the production publish agent or its identity for this evaluation.
 3. Give it a rendered `../publish.xml.j2` assignment with the derived
    `manifest_path`, the separate named evaluator/coordinator identity as
-   `recipient`, not the evaluated publisher teammate,
+   `recipient`, not the evaluated publish agent,
    `operation=retry-failed-channels`, an authorized existing release ref and
    tag, and a synthetic structured result set: one failed crate artifact, one
    `already-live` crate artifact, and one passed post-release channel from the

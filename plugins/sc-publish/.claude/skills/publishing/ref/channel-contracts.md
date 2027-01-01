@@ -40,8 +40,8 @@ using that contract. Copy both files unchanged when vendoring the publish kit.
 - The publish agent (the teammate assigned the role in `publisher.md`) may
   delegate a read-only inquiry to a role-specific background worker
   without a release assignment. Publishing, workflow dispatch, or retry still
-  requires an assignment from the publish agent and successful preflight
-  evidence.
+  requires an explicit release assignment to the publish agent from the named
+  coordinator, and successful preflight evidence.
 
 ## crates.io and PyPI inquiry — `crates-io-publisher`, `pypi-publisher`
 

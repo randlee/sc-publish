@@ -3142,7 +3142,7 @@ def test_publish_kit_guidance_is_manifest_driven_and_token_non_disclosing() -> N
     for eval_text in (preflight_eval_text, recovery_eval_text):
         normalized_eval_text = " ".join(eval_text.split())
         assert "evaluator/coordinator identity" in normalized_eval_text
-        assert "not the evaluated publisher teammate" in normalized_eval_text
+        assert "not the evaluated publish agent" in normalized_eval_text
     assert "## Inputs" in publisher_text
     assert "## Output Format" in publisher_text
     assert "## Error Handling" in publisher_text

@@ -24,8 +24,10 @@ before selecting a branch, preflight location, or publish action.
    ```
 
 2. Confirm which teammate on the roster is the publish agent. Use that
-   teammate, whatever its name. Only when the team has none, start one with
-   either runtime, where `<publish-agent>` is the name your team chose:
+   teammate, whatever its name. If the team has not said who holds the role, a
+   teammate named `publisher` holds it; otherwise ask the coordinator. Only when
+   the team has none, start one with either runtime, where `<publish-agent>` is
+   the name your team chose:
 
    ```bash
    rmux claude <publish-agent> --team <team-name> --model <claude-model>

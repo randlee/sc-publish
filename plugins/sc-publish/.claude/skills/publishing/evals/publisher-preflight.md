@@ -19,8 +19,8 @@ sanitized channel result set without creating a release side effect.
    `<team-name>`. Confirm its ATM team, identity, hooks, and pane registration
    before assignment.
 4. Render `../preflight.xml.j2` with the derived `manifest_path`, the separate
-   named evaluator/coordinator identity as `recipient`, not the evaluated publisher
-   teammate; use a deliberately invalid candidate tag and `preflight_stage=readiness`.
+   named evaluator/coordinator identity as `recipient`, not the evaluated publish
+   agent; use a deliberately invalid candidate tag and `preflight_stage=readiness`.
    The assignment must say preflight-only and must not authorize tag creation or workflow
    dispatch.
 

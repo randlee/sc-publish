@@ -52,25 +52,32 @@ class PublishingAssetTests(unittest.TestCase):
         self.assertIn("rmux claude <publish-agent> --team <team-name>", skill)
         self.assertIn("rmux codex <publish-agent> --team <team-name>", skill)
         self.assertIn("`ATM_IDENTITY=<publish-agent>`", skill)
+        self.assertIn(
+            "If the team has not said who holds the role, a teammate named `publisher` holds it; "
+            "otherwise ask the coordinator.",
+            skill,
+        )
 
-        # Only kit-owned files: a consumer's own documents are never checked.
+        # Source only: a consumer's own documents are never checked.
+        if not (PACKAGE_ROOT / ".sc-publish-source-root").is_file():
+            return
         documents = [
             AGENTS / "publisher.md",
             AGENTS / "publisher-channel-protocol.md",
             PACKAGE_ROOT / ".cursor" / "agents" / "publisher.md",
             PACKAGE_ROOT / ".cursor" / "commands" / "cursor-publish.md",
             PACKAGE_ROOT / ".cursor" / "skills" / "cursor-publish" / "SKILL.md",
+            PACKAGE_ROOT / "README.md",
+            PACKAGE_ROOT / "docs" / "getting-started.md",
             *(path for path in PUBLISHING.rglob("*") if path.suffix in {".md", ".j2", ".yaml"}),
         ]
-        if (PACKAGE_ROOT / ".sc-publish-source-root").is_file():
-            documents += [PACKAGE_ROOT / "README.md", PACKAGE_ROOT / "docs" / "getting-started.md"]
         for document in documents:
             text = " ".join(document.read_text(encoding="utf-8").split())
             with self.subTest(document=document.relative_to(PACKAGE_ROOT)):
                 self.assertNotRegex(
                     text,
                     r"identity is exactly|ATM_IDENTITY=publisher|rmux \w+ publisher\b"
-                    r"|named `?publisher|ATM `publisher`|production `publisher`|Agent name:",
+                    r"|(?<!teammate )named `?publisher|ATM `publisher`|production `publisher`|Agent name:",
                 )
 
     def test_run_by_agent_asserts_the_publisher_role(self) -> None:
