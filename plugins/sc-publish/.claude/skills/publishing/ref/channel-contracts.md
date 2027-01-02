@@ -37,13 +37,16 @@ using that contract. Copy both files unchanged when vendoring the publish kit.
   sanitized result.
 - A public lookup is evidence of registry state, not a reservation. Treat a
   timeout, rate limit, unexpected response, or 5xx as `indeterminate`.
-- `publisher` may delegate a read-only inquiry to a role-specific background
-  worker without a release assignment. Publishing, workflow dispatch, or retry
-  still requires the `publisher` assignment and successful preflight evidence.
+- The publish agent (the teammate assigned the role in `publisher.md`) may
+  delegate a read-only inquiry to a role-specific background worker
+  without a release assignment. Publishing, workflow dispatch, or retry still
+  requires an explicit release assignment to the publish agent from the named
+  coordinator, and successful preflight evidence.
 
 ## crates.io and PyPI inquiry — `crates-io-publisher`, `pypi-publisher`
 
-For a publisher-delegated, read-only candidate-name or candidate-version inquiry, generate
+For a read-only candidate-name or candidate-version inquiry delegated by the
+publish agent, generate
 the contract-derived public URLs before calling `curl`:
 
 ```bash

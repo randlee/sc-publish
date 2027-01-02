@@ -1,7 +1,7 @@
 ---
 name: cursor-publish
 description: >-
-  Cursor-native sc-publish release flow. Runs publisher inline with manifest-
+  Cursor-native sc-publish release flow. Runs the publish agent inline with manifest-
   driven preflight and channel verification; no nested Task subagents.
 ---
 
@@ -14,7 +14,7 @@ Use when releasing a consumer repository that vendored the sc-publish kit via
 
 | ATM/rmux | Cursor (this skill) |
 |----------|---------------------|
-| Named teammate + background channel workers | **One foreground publisher**; channel-agent files are **inline playbooks** |
+| Named teammate + background channel workers | **One foreground publish agent**; channel-agent files are **inline playbooks** |
 
 ## Prerequisites
 
@@ -52,6 +52,8 @@ gh workflow run release-preflight.yml --ref main \
   -f version="${VERSION}" -f run_by_agent=publisher
 gh run watch --exit-status
 ```
+
+`run_by_agent=publisher` names the role. Pass it whatever your own name is.
 
 Adjust `--ref` to the branch/commit under release per release-state strategy.
 

@@ -15,8 +15,8 @@
 
 ## 2. Parallel Per-Channel Orchestration
 
-- The named `publisher` fans out one role-specific background worker/job per
-  publish channel (crates.io, GitHub Release, Homebrew, `winget`, Scoop, PyPI)
+- The publish agent (the teammate assigned the role in `publisher.md`)
+  fans out one role-specific background worker/job per publish channel (crates.io, GitHub Release, Homebrew, `winget`, Scoop, PyPI)
   running in parallel inside its session,
   not sequentially.
 - Each background channel worker consolidates and owns exactly what its specific
@@ -88,7 +88,7 @@
 
 ## 5. Agent Behavior Around Credentials
 
-- The publisher (and any channel subagent) MUST NOT ask whether a token
+- The publish agent (and any channel subagent) MUST NOT ask whether a token
   exists, request a token, ask to re-enter a token, or inspect/expose a
   token value, under normal operation.
 - The **only** exception: if the non-disclosing credential preflight

@@ -85,16 +85,17 @@ together:
 The kit ships two publisher runtime profiles that share the same manifests,
 scripts, and workflows:
 
-- **Claude/Codex sessions** run the publisher as a named ATM teammate. The
-  agent definition is `.claude/agents/publisher.md`, launched through the
+- **Claude/Codex sessions** run the publish agent (the teammate assigned the
+  role in `publisher.md`) as a named ATM teammate. Any name works. The agent
+  definition is `.claude/agents/publisher.md`, launched through the
   publishing skill (`.claude/skills/publishing/SKILL.md`). It is a full ATM
   team member (`ATM_TEAM`/`ATM_IDENTITY`) and reports channel blockers to its
   assignment's named recipient.
-- **The Cursor IDE** runs the publisher inline via `.cursor/` (agent,
+- **The Cursor IDE** runs the publish agent inline via `.cursor/` (agent,
   command, and skill). It performs the channel steps in-session rather than
   through ATM teammates.
 
-The Claude/Codex publisher spawns the role-specific background channel workers
+The Claude/Codex publish agent spawns the role-specific background channel workers
 (`crates-io-publisher`, `github-release-publisher`, `pypi-publisher`, `npm-publisher`,
 `homebrew-publisher`, `scoop-publisher`, `winget-publisher`). Cursor executes
 the same channel playbooks inline and sequentially. Both profiles consume the

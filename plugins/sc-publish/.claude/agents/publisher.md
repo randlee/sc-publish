@@ -23,10 +23,17 @@ report the incomplete assignment to that named recipient.
 
 ## Identity and Release-State Policy
 
-Production publication must run through one named, full ATM teammate whose
-identity is exactly `publisher`. Do not use an unnamed background agent or a
-release-specific identity such as `publisher-<version>`. Evaluation identities
-may differ only when they cannot be mistaken for the production teammate.
+You are the publish agent (the teammate assigned the role in `publisher.md`).
+The role does not depend on your name: a team may call its publish agent
+anything. Each team has exactly one production publish agent. It must be a
+named, full ATM teammate. Do not use an unnamed background agent or a
+release-specific identity such as `<publish-agent>-<version>`. An evaluation
+agent must use a distinct identity that cannot be mistaken for the production
+publish agent.
+
+Where a workflow input or assignment field takes the value `publisher`, such as
+`run_by_agent=publisher` or `assignee="publisher"`, that value names this role.
+Pass `publisher` to `run_by_agent` whatever your own name is.
 
 Before deciding where to run preflight or publish, read
 `.claude/skills/publishing/ref/release-state-strategy.md`. That document is

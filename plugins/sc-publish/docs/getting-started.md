@@ -352,7 +352,7 @@ created and pushed prerelease/v0.1.1 from <commit>
 
 ## Publish
 
-Publish with `/cursor-publish` (`.cursor/agents/publisher.md`) or the ATM `publisher` teammate. In order, it:
+Publish with `/cursor-publish` (`.cursor/agents/publisher.md`) or the publish agent (the ATM teammate assigned the role in `publisher.md`, whatever its name). In order, it:
 
 1. cuts `release-candidate-vX.Y.Z` from `develop` with `release-candidate.yml`;
 2. merges the release, including the version bump, to `main`;

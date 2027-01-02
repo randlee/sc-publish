@@ -3142,7 +3142,7 @@ def test_publish_kit_guidance_is_manifest_driven_and_token_non_disclosing() -> N
     for eval_text in (preflight_eval_text, recovery_eval_text):
         normalized_eval_text = " ".join(eval_text.split())
         assert "evaluator/coordinator identity" in normalized_eval_text
-        assert "not the evaluated publisher teammate" in normalized_eval_text
+        assert "not the evaluated publish agent" in normalized_eval_text
     assert "## Inputs" in publisher_text
     assert "## Output Format" in publisher_text
     assert "## Error Handling" in publisher_text
@@ -3208,9 +3208,10 @@ def test_publish_kit_guidance_is_manifest_driven_and_token_non_disclosing() -> N
     assert "background tasks, not teammates or panes" in eval_plan_text
     assert "full `sc-compose` ATM team member" in eval_plan_text
     assert "dedicated\n  tmux pane" in eval_plan_text
-    assert "rmux claude publisher --team sc-compose --model haiku" in eval_plan_text
-    assert "rmux codex publisher --team sc-compose --model luna" in eval_plan_text
-    assert "ATM_IDENTITY=publisher" in eval_plan_text
+    # The evaluation plan may use any teammate name; the role is not a name.
+    assert re.search(r"rmux claude \S+ --team sc-compose --model haiku", eval_plan_text)
+    assert re.search(r"rmux codex \S+ --team sc-compose --model luna", eval_plan_text)
+    assert re.search(r"ATM_IDENTITY=[^\s`]+", eval_plan_text)
     assert "ATM_TEAM=sc-compose" in eval_plan_text
     assert "configured\n  hooks" in eval_plan_text
     assert "post-run ATM questioning" in eval_plan_text
@@ -3218,10 +3219,12 @@ def test_publish_kit_guidance_is_manifest_driven_and_token_non_disclosing() -> N
     assert "Every evaluation document must state:" in eval_convention_text
     assert ".claude/skills/publishing/ref/release-state-strategy.md" in publisher_text
     assert "ref/release-state-strategy.md" in publishing_skill_text
-    assert "rmux claude publisher" in publishing_skill_text
-    assert "rmux codex publisher" in publishing_skill_text
+    assert "rmux claude <publish-agent>" in publishing_skill_text
+    assert "rmux codex <publish-agent>" in publishing_skill_text
     assert "--team <team-name>" in publishing_skill_text
-    assert "identity is exactly `publisher`" in publishing_skill_text
+    assert "ATM_IDENTITY=<publish-agent>" in publishing_skill_text
+    assert "exactly one production publish agent" in publishing_skill_text
+    assert "identity is exactly `publisher`" not in publishing_skill_text
     assert "evals/publisher-preflight.md" in publishing_skill_text
     assert "evals/publisher-recovery.md" in publishing_skill_text
     assert "evals/channel-name-inquiry.md" in publishing_skill_text
